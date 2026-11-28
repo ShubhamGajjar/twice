@@ -64,3 +64,24 @@ def test_threshold_controls_flagging(demo_root):
     session = _sessions(demo_root)[0]
     strict = turns_from_session(session, threshold=99)
     assert not any(t.is_candidate for t in strict)
+
+
+def test_pasted_material_does_not_count():
+    from twice.mine import own_words
+    from twice.model import ASSISTANT, HUMAN, Event, Session
+
+    pasted = "<pasted_content id=\"a1\">Meeting notes: no, don't do that again. I said stop.</pasted_content id=\"a1\">"
+    assert own_words(pasted + " summarize this") == "[pasted text] summarize this"
+    assert own_words("[Pasted text #2 +40 lines] what does this mean?") == "[pasted text] what does this mean?"
+    assert own_words("<pasted_content id=b>cut off, never closed again") == "[pasted text]"
+    assert own_words("No, I said never.") == "No, I said never."
+    session = Session(id="s", path="", source="t", project="/p", git_branch="", events=[
+        Event(kind=HUMAN, uuid="1", timestamp="t1", text="start"),
+        Event(kind=ASSISTANT, uuid="2", timestamp="t2", text="ok"),
+        Event(kind=HUMAN, uuid="3", timestamp="t3", text=pasted + " summarize this"),
+        Event(kind=ASSISTANT, uuid="4", timestamp="t4", text="done"),
+        Event(kind=HUMAN, uuid="5", timestamp="t5", text=pasted + " no, I said keep it short"),
+    ])
+    first, second = turns_from_session(session)
+    assert not first.is_candidate and first.text == "[pasted text] summarize this"
+    assert second.is_candidate and "i_said" in second.signals

@@ -11,6 +11,7 @@ feedback is the correction.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -19,6 +20,9 @@ from twice.redact import redact
 from twice.signals import DEFAULT_THRESHOLD, score_text
 
 _HOME = str(Path.home())
+_PASTED_BLOCK = re.compile(r"<pasted_content\b[^>]*>.*?</pasted_content\b[^>]*>", re.DOTALL)
+_PASTED_OPEN = re.compile(r"<pasted_content\b[^>]*>.*\Z", re.DOTALL)
+_PASTED_MARKER = re.compile(r"\[Pasted text #\d+[^\]]*\]")
 
 
 def turns_from_session(session: Session, threshold: float = DEFAULT_THRESHOLD) -> list[Turn]:
@@ -66,8 +70,21 @@ def describe_activity(events: list[Event], max_calls: int = 5) -> str:
     return redact("\n".join(lines))
 
 
+def own_words(text: str) -> str:
+    """The developer's own words: pasted material (transcripts, logs, documents) replaced by a marker.
+
+    Pasted text is full of "don't", "no" and "again" that the developer didn't say to the agent,
+    so it must not count toward a correction.
+    """
+    text = _PASTED_BLOCK.sub(" [pasted text] ", text)
+    text = _PASTED_OPEN.sub(" [pasted text] ", text)  # a block cut off before its closing tag
+    text = _PASTED_MARKER.sub(" [pasted text] ", text)
+    return " ".join(text.split()) if "[pasted text]" in text else text.strip()
+
+
 def _turn(session: Session, event: Event, text: str, window: list[Event], kinds: set[str], threshold: float) -> Turn:
-    score, signals = score_text(text, kinds)
+    text = own_words(text)
+    score, signals = score_text(text.replace("[pasted text]", " "), kinds)
     return Turn(
         id=f"{session.id}:{event.uuid}",
         session_id=session.id,
