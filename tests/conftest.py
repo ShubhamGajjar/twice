@@ -24,9 +24,10 @@ def _uuid() -> str:
 
 
 class SessionWriter:
-    def __init__(self, session_id: str, cwd: str, start_minute: int = 0):
+    def __init__(self, session_id: str, cwd: str, start_minute: int = 0, model: str = "claude-test-1"):
         self.session_id = session_id
         self.cwd = cwd
+        self.model = model
         self.minute = start_minute
         self.lines: list[str] = []
 
@@ -57,10 +58,10 @@ class SessionWriter:
 
     def assistant(self, text: str = "", tools: list[tuple[str, str, dict]] = ()) -> SessionWriter:
         if text:
-            msg = {"role": "assistant", "content": [{"type": "thinking", "thinking": "private"}, {"type": "text", "text": text}]}
+            msg = {"role": "assistant", "model": self.model, "content": [{"type": "thinking", "thinking": "private"}, {"type": "text", "text": text}]}
             self.lines.append(json.dumps(self._base("assistant", message=msg)))
         for tool_id, name, tool_input in tools:
-            msg = {"role": "assistant", "content": [{"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}]}
+            msg = {"role": "assistant", "model": self.model, "content": [{"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}]}
             self.lines.append(json.dumps(self._base("assistant", message=msg)))
         return self
 

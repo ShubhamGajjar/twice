@@ -92,6 +92,9 @@ def load_session(path: Path) -> Session | None:
                 meta["project"] = str(rec.get("cwd") or "")
                 meta["git_branch"] = str(rec.get("gitBranch") or "")
             if rtype == "assistant":
+                model = (rec.get("message") or {}).get("model")
+                if isinstance(model, str) and model and not model.startswith("<"):
+                    meta["model"] = model  # the last model used in the session
                 _read_assistant(rec, events, tool_names)
             else:
                 _read_user(rec, events, tool_names)
@@ -104,6 +107,7 @@ def load_session(path: Path) -> Session | None:
         project=meta.get("project", ""),
         git_branch=meta.get("git_branch", ""),
         events=events,
+        model=meta.get("model", ""),
     )
 
 

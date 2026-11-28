@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from twice.model import Turn
@@ -36,13 +37,38 @@ def ensure_workdir(path: Path) -> Path:
     return path
 
 
+def write_text_atomic(path: Path, text: str) -> None:
+    """Write via a temporary file and rename, so a reader never sees half a file."""
+    tmp = path.with_name(f"{path.name}.tmp{os.getpid()}")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def write_jsonl(path: Path, rows: Iterable[dict]) -> int:
-    count = 0
-    with open(path, "w", encoding="utf-8") as fh:
-        for row in rows:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            count += 1
-    return count
+    lines = [json.dumps(row, ensure_ascii=False) + "\n" for row in rows]
+    write_text_atomic(path, "".join(lines))
+    return len(lines)
+
+
+@contextmanager
+def lock(workdir: Path) -> Iterator[bool]:
+    """Non-blocking exclusive lock on the workdir. Yields False if another process holds it.
+
+    Two sessions can end at the same moment; only one of them should rewrite the files.
+    """
+    ensure_workdir(workdir)
+    try:
+        import fcntl
+    except ImportError:  # Windows: no flock; writes are still atomic
+        yield True
+        return
+    with open(workdir / ".lock", "w") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            got = True
+        except OSError:
+            got = False
+        yield got
 
 
 def append_jsonl(path: Path, row: dict) -> None:
@@ -79,7 +105,7 @@ def latest_by_id(rows: list[dict]) -> dict[str, dict]:
 
 
 def write_json(path: Path, data: dict) -> None:
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def read_json(path: Path) -> dict:

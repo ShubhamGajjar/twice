@@ -166,3 +166,26 @@ def trusted(path: Path, config: Path | None = None) -> bool | None:
             if str(folder) in ok:
                 return True
     return False
+
+
+def pick_replay_root(default: Path, repos: list[str], config: Path | None = None) -> Path | None:
+    """A folder for replay copies where Claude Code will load a project CLAUDE.md.
+
+    Prefers `default` if it is trusted. Otherwise uses a `.twice-replays` folder under
+    the nearest trusted folder above a case's repository that is not itself inside a
+    git repository (for example ~/code/.twice-replays when ~/code is trusted).
+    Returns None when no trusted folder is available.
+    """
+    from twice.gitutil import toplevel
+
+    if trusted(default, config):
+        return default
+    for repo in repos:
+        if not repo:
+            continue
+        for folder in Path(repo).resolve().parents:
+            if toplevel(folder) is not None:
+                continue
+            if trusted(folder, config):
+                return folder / ".twice-replays"
+    return None

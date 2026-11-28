@@ -137,7 +137,7 @@ def test_replay_end_to_end_with_fake_agent(tmp_path, workdir, monkeypatch, capsy
             return ["claude", "-p"] + (["--append-system-prompt", rule] if rule else [])
 
     monkeypatch.setattr(twice.agent, "ClaudeCodeAgent", Agent)
-    monkeypatch.setattr(twice.agent, "trusted", lambda path: True)
+    monkeypatch.setattr(twice.agent, "trusted", lambda path, config=None: True)
     capsys.readouterr()
     assert main(["replay", "--workdir", str(workdir), "--trials", "3", "--yes", "--variants", "none,claude_md,system"]) == 0
     out = capsys.readouterr().out
@@ -161,7 +161,7 @@ def test_replay_refuses_untrusted_root_for_claude_md(tmp_path, workdir, monkeypa
     _case_setup(tmp_path, workdir)
     main(["case", "new", "--lesson", "1", "--rule", "Never use em dashes.", "--workdir", str(workdir)])
     _add_check(workdir, "never-use-em-dashes")
-    monkeypatch.setattr(twice.agent, "trusted", lambda path: False)
+    monkeypatch.setattr(twice.agent, "trusted", lambda path, config=None: False)
     capsys.readouterr()
     assert main(["replay", "--workdir", str(workdir), "--yes"]) == 1
     assert "Trust it once" in capsys.readouterr().out
@@ -176,10 +176,10 @@ def test_replay_needs_ready_cases(workdir, capsys):
 def test_doctor_reports_trust(workdir, monkeypatch, capsys):
     import twice.agent
 
-    monkeypatch.setattr(twice.agent, "trusted", lambda path: False)
+    monkeypatch.setattr(twice.agent, "trusted", lambda path, config=None: False)
     main(["doctor", "--workdir", str(workdir)])
     out = capsys.readouterr().out
-    assert "replay folder is not trusted" in out
-    monkeypatch.setattr(twice.agent, "trusted", lambda path: True)
+    assert "no trusted folder for replay copies" in out
+    monkeypatch.setattr(twice.agent, "trusted", lambda path, config=None: True)
     main(["doctor", "--workdir", str(workdir)])
-    assert "replay folder is trusted" in capsys.readouterr().out
+    assert "replay copies will go in a folder Claude Code trusts" in capsys.readouterr().out

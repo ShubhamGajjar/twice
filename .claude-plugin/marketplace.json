@@ -1,0 +1,15 @@
+{
+  "name": "twice",
+  "description": "Never correct your coding agent twice.",
+  "owner": {
+    "name": "Shubham Gajjar",
+    "url": "https://github.com/ShubhamGajjar"
+  },
+  "plugins": [
+    {
+      "name": "twice",
+      "source": "./",
+      "description": "Notices the corrections you keep repeating to Claude Code and tests whether a rule actually fixes them before it goes into CLAUDE.md."
+    }
+  ]
+}

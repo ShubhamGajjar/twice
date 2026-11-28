@@ -44,6 +44,7 @@ class Session:
     project: str
     git_branch: str
     events: list[Event]
+    model: str = ""  # the last model used in the session
 
     @property
     def started(self) -> str:

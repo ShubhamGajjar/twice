@@ -1,9 +1,11 @@
-"""Command line: twice sources | mine | label | judge | score | report | case | replay | results | doctor."""
+"""Command line: twice sources | mine | label | judge | score | report | case | replay | results | doctor |
+pending | dismiss | hook."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -13,12 +15,9 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from twice import __version__, store
+from twice import __version__, auto, pipeline, store
 from twice.cases import list_cases, load_case, save_case, scaffold
-from twice.cluster import build_lessons
 from twice.label import pick_sample, run_labeling
-from twice.mine import mine
-from twice.report import build_report
 from twice.score import format_scores, judge_agreement, miner_metrics, threshold_sweep
 from twice.signals import DEFAULT_THRESHOLD
 from twice.sources import claude_code
@@ -40,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
         "replay": cmd_replay,
         "results": cmd_results,
         "doctor": cmd_doctor,
+        "pending": cmd_pending,
+        "dismiss": cmd_dismiss,
+        "hook": cmd_hook,
     }[args.command]
     try:
         return handler(args, workdir)
@@ -93,6 +95,8 @@ def _parser() -> argparse.ArgumentParser:
     pick.add_argument("--turn", help="turn id (listed in report.json)")
     c.add_argument("--rule", help="the rule to test (default: Claude's or your lesson text, if any)")
     c.add_argument("--id", dest="case_id", help="case name (default: made from the rule)")
+    c.add_argument("--check", action="append", default=[], help="a check as a JSON object; repeatable")
+    c.add_argument("--prompt", help="replace the prompt taken from the log (to add context)")
     case_sub.add_parser("list", parents=[common], help="list cases and whether they are ready")
     c = case_sub.add_parser("show", parents=[common], help="show one case and what it still needs")
     c.add_argument("case_id")
@@ -116,6 +120,19 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--replay-root", type=Path, help="folder for replay copies (default <workdir>/replays)")
     p.add_argument("--probe", action="store_true", help="also run one short Claude Code call to confirm CLAUDE.md delivery")
     p.add_argument("--model", help="model for the probe (default: your Claude Code default)")
+
+    p = sub.add_parser("pending", parents=[common], help="repeated corrections you haven't dismissed")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.add_argument("--all", action="store_true", help="include older ones too (default: the last 21 days)")
+    p.add_argument("--cwd", help="rank corrections from this folder first (default: the current folder)")
+
+    p = sub.add_parser("dismiss", parents=[common], help="stop raising a repeated correction")
+    which = p.add_mutually_exclusive_group(required=True)
+    which.add_argument("--turns", nargs="+", help="turn ids (from `twice pending --json`)")
+    which.add_argument("--lesson", type=int, help="lesson number from the latest report")
+
+    p = sub.add_parser("hook", parents=[common], help="entry point for the Claude Code plugin hooks")
+    p.add_argument("event", choices=["session-start", "session-end"])
     return parser
 
 
@@ -135,38 +152,11 @@ def cmd_sources(args, workdir: Path) -> int:
 
 def cmd_mine(args, workdir: Path) -> int:
     root = Path(args.claude_dir).expanduser() if args.claude_dir else claude_code.default_root()
-    paths = claude_code.discover(root)
-    if not paths:
+    if not claude_code.discover(root):
         print(f"No Claude Code sessions found in {root}. Use --claude-dir to point at another folder.")
         return 1
-    sessions = []
-    skipped = 0
-    for path in paths:
-        try:
-            session = claude_code.load_session(path)
-        except OSError:
-            skipped += 1
-            continue
-        if session is None:
-            continue
-        if args.project and args.project.lower() not in session.project.lower():
-            continue
-        if args.since and session.ended[:10] < args.since:
-            continue
-        sessions.append(session)
-    turns = mine(sessions, args.threshold)
-    store.ensure_workdir(workdir)
-    store.write_jsonl(workdir / store.TURNS, (t.to_dict() for t in turns))
-    meta = {
-        "mined_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": claude_code.SOURCE,
-        "root": str(root),
-        "sessions": len(sessions),
-        "projects": len({s.project for s in sessions}),
-        "threshold": args.threshold,
-        "filters": {"project": args.project, "since": args.since},
-    }
-    store.write_json(workdir / store.META, meta)
+    with store.lock(workdir):
+        turns, meta, skipped = pipeline.mine_into(workdir, root, args.threshold, args.project, args.since)
     if skipped:
         print(f"Skipped {skipped} unreadable files.")
     return _write_report(workdir, turns, meta, args.top)
@@ -197,7 +187,7 @@ def cmd_judge(args, workdir: Path) -> int:
         return 1
     model = args.model or DEFAULT_MODEL
     labels = store.latest_by_id(store.read_jsonl(workdir / store.LABELS))
-    judged = _ok_judgments(workdir)
+    judged = pipeline.ok_judgments(workdir)
     # Labeled messages go first so the judge can be validated against you early.
     labeled_first = [t for t in turns if t.id in labels]
     flagged = sorted((t for t in turns if t.is_candidate and t.id not in labels), key=lambda t: -t.score)
@@ -231,7 +221,7 @@ def cmd_score(args, workdir: Path) -> int:
     labels = store.latest_by_id(store.read_jsonl(workdir / store.LABELS))
     metrics = miner_metrics(turns, labels, threshold)
     sweep = threshold_sweep(turns, labels, threshold)
-    agreement = judge_agreement(labels, _ok_judgments(workdir))
+    agreement = judge_agreement(labels, pipeline.ok_judgments(workdir))
     print(format_scores(metrics, sweep, agreement))
     return 0
 
@@ -244,22 +234,15 @@ def cmd_report(args, workdir: Path) -> int:
 
 
 def _write_report(workdir: Path, turns: list, meta: dict, top: int) -> int:
-    flagged_ids = {t.id for t in turns if t.is_candidate}
-    judgments = {i: j for i, j in _ok_judgments(workdir).items() if i in flagged_ids}
-    complete = bool(flagged_ids) and flagged_ids <= judgments.keys()
-    grouping = "Claude judgments" if complete else "text similarity"
-    lessons = build_lessons(turns, judgments if complete else None)
-    md, data = build_report(turns, lessons, meta, grouping, top)
-    store.ensure_workdir(workdir)
-    (workdir / store.REPORT_MD).write_text(md, encoding="utf-8")
-    store.write_json(workdir / store.REPORT_JSON, data)
+    result = pipeline.write_report(workdir, turns, meta, top)
+    lessons, data = result.lessons, result.data
 
     print(
         f"Read {meta.get('sessions', 0)} sessions from {meta.get('projects', 0)} projects: "
         f"{data['messages']} messages after the agent acted, {data['flagged']} flagged as corrections."
     )
-    if judgments and not complete:
-        print(f"{len(judgments)} of {len(flagged_ids)} flagged messages judged; run `twice judge` to finish, then lessons use Claude's wording.")
+    if result.judged and not result.complete:
+        print(f"{result.judged} of {result.flagged} flagged messages judged; run `twice judge` to finish, then lessons use Claude's wording.")
     if lessons:
         print("Top lessons (most sessions first):")
         for i, lesson in enumerate(lessons[: min(top, 5)], 1):
@@ -318,18 +301,33 @@ def _case_new(args, workdir: Path) -> int:
         if turn is None:
             print(f"No turn {args.turn!r} in the mined set.")
             return 1
-    judgment = _ok_judgments(workdir).get(turn.id, {})
+    judgment = pipeline.ok_judgments(workdir).get(turn.id, {})
     label = store.latest_by_id(store.read_jsonl(workdir / store.LABELS)).get(turn.id, {})
     rule = args.rule or judgment.get("lesson") or label.get("lesson") or ""
     root = Path(store.read_json(workdir / store.META).get("root") or claude_code.default_root())
     case = scaffold(turn, root, rule, workdir, args.case_id)
+    if args.prompt:
+        case.prompt = args.prompt
+    for raw in args.check:
+        try:
+            check = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            print(f"--check is not valid JSON ({exc}): {raw}")
+            return 1
+        if not isinstance(check, dict):
+            print(f"--check must be a JSON object: {raw}")
+            return 1
+        case.checks.append(check)
     path = save_case(workdir, case)
     print(f"Created {_tilde(path)}")
     print(f"  correction: {_short(case.correction, 90)}")
     print(f"  prompt:     {_short(case.prompt, 90)}")
     print(f"  repo:       {case.repo or '(not found)'} @ {case.commit[:10] or '(no commit)'}")
     _print_problems(case)
-    print("Edit the file (check examples are in its _help section), then run `twice replay " + case.id + "`.")
+    if case.problems():
+        print("Edit the file (check examples are in its _help section), then run `twice replay " + case.id + "`.")
+    else:
+        print(f"Next: twice replay {case.id}")
     return 0
 
 
@@ -344,7 +342,7 @@ def _print_problems(case) -> None:
 
 
 def cmd_replay(args, workdir: Path) -> int:
-    from twice.agent import ClaudeCodeAgent, trusted
+    from twice.agent import ClaudeCodeAgent, pick_replay_root, trusted
     from twice.replay import VARIANTS, apply_variant, format_summary, prepare_copy, run_trial, snapshot, summarize
 
     variants = [v.strip() for v in args.variants.split(",") if v.strip()]
@@ -365,15 +363,29 @@ def cmd_replay(args, workdir: Path) -> int:
             print(f"Case {case.id} is not ready:")
             _print_problems(case)
             return 1
-    root = (args.replay_root or workdir / "replays").expanduser()
-    root.mkdir(parents=True, exist_ok=True)
-    if "claude_md" in variants and trusted(root) is not True:
-        print(_trust_help(root))
-        return 1
+    default_root = workdir / "replays"
+    picked = False
+    if args.replay_root:
+        root = Path(args.replay_root).expanduser()
+        if "claude_md" in variants and trusted(root) is not True:
+            print(_trust_help(root))
+            return 1
+    elif "claude_md" in variants:
+        root = pick_replay_root(default_root, [c.repo for c in cases])
+        if root is None:
+            print(_trust_help(default_root))
+            return 1
+        picked = root != default_root
+    else:
+        root = default_root
     agent = ClaudeCodeAgent(model=args.model, max_budget_usd=args.max_budget_usd, timeout=args.timeout)
     if not agent.available():
         print("The `claude` command was not found on PATH.")
         return 1
+
+    root.mkdir(parents=True, exist_ok=True)
+    if picked:
+        print(f"Replay copies go in {root}, inside a folder Claude Code trusts, and are deleted after each run.")
 
     if args.dry_run:
         case = cases[0]
@@ -413,6 +425,11 @@ def cmd_replay(args, workdir: Path) -> int:
                 if row.get("mcp_servers"):
                     print("  warning: MCP servers were loaded in this run; replays should run without them.")
     ids = {c.id for c in cases}
+    state = auto.load_state(workdir)
+    state["rules_tested_with"] = store.read_json(workdir / store.META).get("latest_model") or state.get("rules_tested_with")
+    auto.save_state(workdir, state)
+    if picked and root.is_dir() and not any(root.iterdir()):
+        root.rmdir()
     print()
     print(format_summary(summarize([r for r in store.read_jsonl(workdir / REPLAYS) if r.get("case_id") in ids])))
     print(f"Transcripts: {_tilde(transcripts)}")
@@ -430,7 +447,7 @@ def cmd_results(args, workdir: Path) -> int:
 
 
 def cmd_doctor(args, workdir: Path) -> int:
-    from twice.agent import trusted
+    from twice.agent import pick_replay_root, trusted
 
     good = True
     exe = shutil.which("claude")
@@ -440,19 +457,24 @@ def cmd_doctor(args, workdir: Path) -> int:
     else:
         print("fail  `claude` is not on PATH")
         good = False
-    root = (args.replay_root or workdir / "replays").expanduser()
-    root.mkdir(parents=True, exist_ok=True)
-    trust = trusted(root)
-    if trust:
-        print(f"ok    replay folder is trusted in Claude Code: {root}")
-    else:
-        print(f"fail  replay folder is not trusted, so the claude_md variant can't load its rule: {root}")
-        print(_indent(_trust_help(root)))
-        good = False
     cases = list_cases(workdir)
+    default_root = workdir / "replays"
+    if args.replay_root:
+        root = Path(args.replay_root).expanduser()
+        root = root if trusted(root) else None
+    else:
+        root = pick_replay_root(default_root, [c.repo for c in cases])
+    if root:
+        print(f"ok    replay copies will go in a folder Claude Code trusts: {root}")
+    else:
+        target = Path(args.replay_root).expanduser() if args.replay_root else default_root
+        print(f"fail  no trusted folder for replay copies, so the claude_md variant can't load its rule: {target}")
+        print(_indent(_trust_help(target)))
+        good = False
     ready = [c for c in cases if not c.problems()]
     print(f"{'ok' if ready else 'note':<5} {len(ready)} of {len(cases)} case(s) ready to replay")
-    if args.probe and exe:
+    if args.probe and exe and root:
+        root.mkdir(parents=True, exist_ok=True)
         good = _probe(exe, root, args.model) and good
     return 0 if good else 1
 
@@ -499,11 +521,6 @@ def _need_turns(workdir: Path):
     return turns
 
 
-def _ok_judgments(workdir: Path) -> dict[str, dict]:
-    rows = store.latest_by_id(store.read_jsonl(workdir / store.JUDGMENTS))
-    return {i: r for i, r in rows.items() if r.get("status") == "ok"}
-
-
 def _short(text: str, limit: int = 100) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit] + "..."
@@ -513,6 +530,70 @@ def _tilde(path: Path) -> str:
     home = str(Path.home())
     s = str(path)
     return "~" + s[len(home):] if s.startswith(home) else s
+
+
+def cmd_pending(args, workdir: Path) -> int:
+    from twice.auto import RECENT_DAYS, pending
+
+    # Asked for directly, list everything not dismissed, including ones the session-start note already raised.
+    items = pending(workdir, args.cwd or os.getcwd(), include_surfaced=True, recent_days=None if args.all else RECENT_DAYS)
+    if args.json:
+        print(json.dumps(items, indent=2, ensure_ascii=False))
+        return 0
+    if not items:
+        print("Nothing pending: no correction has repeated across sessions lately, or each one was already raised.")
+        return 0
+    for item in items:
+        where = " (this project)" if item["this_project"] else ""
+        print(f"Lesson {item['lesson']}: {item['sessions']} sessions, {item['count']}x, last {item['last_seen'][:10]}{where}")
+        for example in item["examples"][:3]:
+            print(f"  > {_short(example, 110)}")
+        print(f"  latest turn: {item['latest_turn']}")
+    return 0
+
+
+def cmd_dismiss(args, workdir: Path) -> int:
+    if args.lesson is not None:
+        lessons = store.read_json(workdir / store.REPORT_JSON).get("lessons", [])
+        if not 1 <= args.lesson <= len(lessons):
+            print(f"No lesson {args.lesson}; the latest report has {len(lessons)}.")
+            return 1
+        ids = lessons[args.lesson - 1]["turn_ids"]
+    else:
+        ids = args.turns
+    auto.mark(workdir, "dismissed", ids)
+    print(f"Dismissed {len(ids)} message(s); twice won't raise them again.")
+    return 0
+
+
+def cmd_hook(args, workdir: Path) -> int:
+    """Called by the plugin's hooks. Never fails loudly: a hook must not get in the way of a session."""
+    try:
+        payload = _hook_input()
+        if args.event == "session-end":
+            auto.refresh(workdir)
+            return 0
+        if payload.get("source", "startup") != "startup":
+            return 0  # only at the start of a new session, not on resume, clear or compaction
+        if auto.is_stale(workdir):
+            auto.refresh_in_background()
+        note = auto.session_start_note(workdir, payload.get("cwd") or os.getcwd())
+        if note:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
+    # Deliberately silent: a broken hook must never interrupt a session.
+    except Exception:  # noqa: BLE001, S110
+        pass
+    return 0
+
+
+def _hook_input() -> dict:
+    if sys.stdin is None or sys.stdin.isatty():
+        return {}
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+    except (json.JSONDecodeError, OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 if __name__ == "__main__":

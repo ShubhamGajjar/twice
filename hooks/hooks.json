@@ -1,0 +1,28 @@
+{
+  "description": "twice: record corrections when a session ends; mention repeated ones when the next session starts",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/twice\" hook session-start",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/twice\" hook session-end",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

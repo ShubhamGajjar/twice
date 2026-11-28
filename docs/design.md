@@ -44,9 +44,16 @@ The evidence says they should:
    shared clone, with the rule absent, in `CLAUDE.md`, or in the system prompt. Skill and
    hook variants come next. Agents are not deterministic, so variants alternate across
    several trials, and results come with Wilson intervals and a one-sided Fisher exact test.
-5. **Verdicts:** keep (measurably helps), promote to a hook (prose isn't reliable enough),
+5. **Run itself** (v0.3): a Claude Code plugin. A SessionEnd hook re-mines in the background; a
+   SessionStart hook hands Claude a short note about corrections repeated in 2+ sessions over
+   the last 21 days that haven't been raised before; a bundled skill walks Claude through
+   proposing a rule and a check, replaying after the user agrees to the cost, and applying the
+   rule only if it helps. Claude acts as the judge inside the user's own session, so the plugin
+   needs no API key and no manual labeling. Hooks run the bundled source with any Python 3.10+
+   and stay silent on any error, so they can never get in the way of a session.
+6. **Verdicts:** keep (measurably helps), promote to a hook (prose isn't reliable enough),
    prune (never fires or changes nothing). Report the token cost of always-loaded rules.
-6. **Reruns:** on every model upgrade, and for any third-party skill bundle.
+7. **Reruns:** on every model upgrade, and for any third-party skill bundle.
 
 ## Data model
 
