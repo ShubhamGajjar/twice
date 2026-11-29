@@ -15,13 +15,12 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from twice import __version__, auto, pipeline, store
+from twice import __version__, auto, pipeline, sources, store
 from twice.cases import list_cases, load_case, save_case, scaffold
 from twice.label import pick_sample, run_labeling
 from twice.model import Cost
 from twice.score import format_scores, judge_agreement, miner_metrics, threshold_sweep
 from twice.signals import DEFAULT_THRESHOLD
-from twice.sources import claude_code
 
 REPLAYS = "replays.jsonl"
 
@@ -62,11 +61,17 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"twice {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("sources", parents=[common], help="list the Claude Code session logs twice can read")
-    p.add_argument("--claude-dir", type=Path, help="Claude Code projects folder (default ~/.claude/projects)")
+    where = argparse.ArgumentParser(add_help=False)
+    where.add_argument("--source", action="append", choices=sorted(sources.ADAPTERS),
+                       help="only this agent (repeatable; default: every agent with sessions)")
+    where.add_argument("--claude-dir", type=Path, help="Claude Code projects folder (default ~/.claude/projects)")
+    where.add_argument("--codex-dir", type=Path, help="Codex home (default ~/.codex or $CODEX_HOME)")
+    where.add_argument("--gemini-dir", type=Path, help="Gemini CLI folder (default ~/.gemini)")
+    where.add_argument("--opencode-dir", type=Path, help="OpenCode data folder (default ~/.local/share/opencode)")
 
-    p = sub.add_parser("mine", parents=[common], help="find corrections in your sessions and group them into lessons")
-    p.add_argument("--claude-dir", type=Path, help="Claude Code projects folder (default ~/.claude/projects)")
+    p = sub.add_parser("sources", parents=[common, where], help="list the agent session logs twice can read")
+
+    p = sub.add_parser("mine", parents=[common, where], help="find corrections in your sessions and group them into lessons")
     p.add_argument("--project", help="only sessions whose working directory contains this text")
     p.add_argument("--since", help="only sessions active on or after this date (YYYY-MM-DD)")
     p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD, help=f"score needed to flag a message (default {DEFAULT_THRESHOLD})")
@@ -104,10 +109,12 @@ def _parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("replay", parents=[common], help="replay cases with and without their rule")
     p.add_argument("cases", nargs="*", help="case ids (default: every ready case)")
-    p.add_argument("--variants", default="none,claude_md", help="comma-separated: none, claude_md, system (default none,claude_md)")
+    p.add_argument("--variants", default="none,file", help="comma-separated: none, file, system (default none,file)")
     p.add_argument("--trials", type=int, default=5, help="runs per variant (default 5)")
-    p.add_argument("--model", help="Claude Code model alias or id (default: your Claude Code default)")
-    p.add_argument("--max-budget-usd", type=float, default=1.0, help="spending cap per run in USD (default 1.0)")
+    p.add_argument("--agent", choices=["claude-code", "codex", "opencode", "gemini"],
+                   help="agent to replay with (default: the one the correction came from)")
+    p.add_argument("--model", help="the agent's model; ollama/<model> runs a local model for free (default: the agent's default)")
+    p.add_argument("--max-budget-usd", type=float, default=1.0, help="spending cap per Claude Code run in USD (default 1.0)")
     p.add_argument("--timeout", type=int, default=900, help="seconds per run (default 900)")
     p.add_argument("--replay-root", type=Path, help="folder for replay copies (default <workdir>/replays)")
     p.add_argument("--keep", action="store_true", help="keep the copies for inspection")
@@ -137,27 +144,41 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _roots(args) -> dict[str, Path]:
+    """Folders to read: the ones given on the command line (only those), or every agent's default."""
+    given = {
+        "claude-code": args.claude_dir, "codex": args.codex_dir,
+        "gemini": args.gemini_dir, "opencode": args.opencode_dir,
+    }
+    roots = {name: Path(folder).expanduser() for name, folder in given.items() if folder} or sources.default_roots()
+    if args.source:
+        roots = {name: root for name, root in roots.items() if name in args.source}
+    return roots
+
+
 def cmd_sources(args, workdir: Path) -> int:
-    root = Path(args.claude_dir).expanduser() if args.claude_dir else claude_code.default_root()
-    paths = claude_code.discover(root)
-    if not paths:
-        print(f"No Claude Code sessions found in {root}.")
-        return 1
-    by_project = Counter(p.parent.name for p in paths)
-    size = sum(p.stat().st_size for p in paths)
-    print(f"{len(paths)} Claude Code sessions in {root} ({size / 1e6:.0f} MB), {len(by_project)} project folders:")
-    for name, count in by_project.most_common():
-        print(f"  {count:>4}  {name}")
-    return 0
+    roots = _roots(args)
+    available = sources.found(roots)
+    for name, root in roots.items():
+        label = sources.ADAPTERS[name].LABEL
+        paths = available.get(name)
+        if not paths:
+            print(f"{label:<12} nothing in {_tilde(root)}")
+            continue
+        size = sum(p.stat().st_size for p in paths)
+        what = "database" if name == "opencode" else "session file"
+        print(f"{label:<12} {len(paths)} {what}{'s' if len(paths) != 1 else ''} in {_tilde(root)} ({size / 1e6:.0f} MB)")
+    return 0 if available else 1
 
 
 def cmd_mine(args, workdir: Path) -> int:
-    root = Path(args.claude_dir).expanduser() if args.claude_dir else claude_code.default_root()
-    if not claude_code.discover(root):
-        print(f"No Claude Code sessions found in {root}. Use --claude-dir to point at another folder.")
+    roots = _roots(args)
+    if not sources.found(roots):
+        where = ", ".join(_tilde(r) for r in roots.values()) or "(no folders)"
+        print(f"No agent sessions found in {where}. Use --claude-dir, --codex-dir, --gemini-dir or --opencode-dir.")
         return 1
     with store.lock(workdir):
-        turns, meta, skipped = pipeline.mine_into(workdir, root, args.threshold, args.project, args.since)
+        turns, meta, skipped = pipeline.mine_into(workdir, roots, args.threshold, args.project, args.since)
     if skipped:
         print(f"Skipped {skipped} unreadable files.")
     return _write_report(workdir, turns, meta, args.top)
@@ -305,8 +326,8 @@ def _case_new(args, workdir: Path) -> int:
     judgment = pipeline.ok_judgments(workdir).get(turn.id, {})
     label = store.latest_by_id(store.read_jsonl(workdir / store.LABELS)).get(turn.id, {})
     rule = args.rule or judgment.get("lesson") or label.get("lesson") or ""
-    root = Path(store.read_json(workdir / store.META).get("root") or claude_code.default_root())
-    case = scaffold(turn, root, rule, workdir, args.case_id)
+    roots = pipeline.roots_from_meta(store.read_json(workdir / store.META))
+    case = scaffold(turn, roots, rule, workdir, args.case_id)
     if args.prompt:
         case.prompt = args.prompt
     for raw in args.check:
@@ -343,10 +364,11 @@ def _print_problems(case) -> None:
 
 
 def cmd_replay(args, workdir: Path) -> int:
-    from twice.agent import ClaudeCodeAgent, pick_replay_root, trusted
-    from twice.replay import VARIANTS, apply_variant, format_summary, prepare_copy, run_trial, snapshot, summarize
+    from twice.agent import pick_replay_root, trusted
+    from twice.replay import VARIANTS, apply_variant, format_summary, prepare_copy, run_trial, snapshot, summarize, variant_name
+    from twice.runners import make_agent
 
-    variants = [v.strip() for v in args.variants.split(",") if v.strip()]
+    variants = [variant_name(v.strip()) for v in args.variants.split(",") if v.strip()]
     unknown = [v for v in variants if v not in VARIANTS]
     if unknown or not variants:
         print(f"Unknown variant(s): {', '.join(unknown) or '(none given)'}. Choose from: {', '.join(VARIANTS)}.")
@@ -364,14 +386,32 @@ def cmd_replay(args, workdir: Path) -> int:
             print(f"Case {case.id} is not ready:")
             _print_problems(case)
             return 1
+    agents = {}
+    for case in cases:
+        name = args.agent or case.agent or "claude-code"
+        if name not in agents:
+            agents[name] = make_agent(name, model=args.model, max_budget_usd=args.max_budget_usd, timeout=args.timeout)
+    for agent in agents.values():
+        problem = agent.problem()
+        if problem:
+            print(f"Can't replay with {agent.label}: {problem}.")
+            return 1
+        if "system" in variants and not agent.supports_system:
+            print(f"{agent.label} has no option to add to its system prompt; use --variants none,file.")
+            return 1
+
     default_root = workdir / "replays"
+    needs_trust = "file" in variants and any(a.needs_trust for a in agents.values())
     picked = False
     if args.replay_root:
         root = Path(args.replay_root).expanduser()
-        if "claude_md" in variants and trusted(root) is not True:
+        if needs_trust and trusted(root) is not True:
             print(_trust_help(root))
             return 1
-    elif "claude_md" in variants:
+        state = auto.load_state(workdir)  # so sessions in these copies are never mined as yours
+        state["replay_roots"] = sorted({*state.get("replay_roots", []), str(root.resolve())})
+        auto.save_state(workdir, state)
+    elif needs_trust:
         root = pick_replay_root(default_root, [c.repo for c in cases])
         if root is None:
             print(_trust_help(default_root))
@@ -379,42 +419,49 @@ def cmd_replay(args, workdir: Path) -> int:
         picked = root != default_root
     else:
         root = default_root
-    agent = ClaudeCodeAgent(model=args.model, max_budget_usd=args.max_budget_usd, timeout=args.timeout)
-    if not agent.available():
-        print("The `claude` command was not found on PATH.")
-        return 1
 
     root.mkdir(parents=True, exist_ok=True)
     if picked:
         print(f"Replay copies go in {root}, inside a folder Claude Code trusts, and are deleted after each run.")
 
+    def agent_for(case):
+        return agents[args.agent or case.agent or "claude-code"]
+
     if args.dry_run:
         case = cases[0]
+        agent = agent_for(case)
         variant = variants[-1]
         copy = prepare_copy(case, root, f"{case.id}-dryrun")
-        rule = apply_variant(copy, case, variant)
+        rule = apply_variant(copy, case, variant, agent)
         snapshot(copy)
+        cwd = copy / case.subdir if case.subdir else copy
         print(f"Copy:    {copy}{' (kept)' if args.keep else ''}")
-        print(f"Runs in: {copy / case.subdir if case.subdir else copy}")
+        print(f"Runs in: {cwd}")
+        print(f"Agent:   {agent.label}, {agent.model or 'its default model'}")
         print(f"Variant: {variant} ({VARIANTS[variant]})")
-        print(f"Command: {shlex.join(agent.command(rule, case.tools))}")
-        print(f"Prompt (sent on stdin): {_short(case.prompt, 200)}")
+        print(f"Command: {shlex.join(agent.preview(cwd, rule, case.tools))}")
+        print(f"Prompt: {_short(case.prompt, 200)}")
         if not args.keep:
             shutil.rmtree(copy, ignore_errors=True)
         return 0
 
     total = len(cases) * len(variants) * args.trials
-    print(
-        f"About to run {total} Claude Code sessions ({len(cases)} case(s) x {len(variants)} variants x {args.trials} trials) "
-        f"with {args.model or 'your default model'}, each capped at ${args.max_budget_usd:g} "
-        f"(worst case ${total * args.max_budget_usd:.2f})."
-    )
+    names = " and ".join(sorted({a.label for a in agents.values()}))
+    model = args.model or "the default model"
+    if all(a.local for a in agents.values()):
+        cost = f"on {model} through Ollama, which costs nothing"
+    elif all(a.name == "claude-code" for a in agents.values()):
+        cost = f"with {model}, each capped at ${args.max_budget_usd:g} (worst case ${total * args.max_budget_usd:.2f})"
+    else:
+        cost = f"with {model} on your {names} account (only Claude Code runs can be capped in dollars)"
+    print(f"About to run {total} {names} sessions ({len(cases)} case(s) x {len(variants)} variants x {args.trials} trials) {cost}.")
     if not args.yes and input("Continue? [y/N] ").strip().lower() != "y":
         print("Cancelled.")
         return 1
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     transcripts = workdir / "transcripts" / run_id
     for case in cases:
+        agent = agent_for(case)
         # Variants alternate within each trial so drift over time hits every variant alike.
         for trial in range(1, args.trials + 1):
             for variant in variants:
@@ -422,13 +469,14 @@ def cmd_replay(args, workdir: Path) -> int:
                 store.append_jsonl(workdir / REPLAYS, row)
                 outcome = {True: "MISTAKE", False: "clean"}.get(row.get("mistake"), f"error: {row.get('error', '')[:80]}")
                 cost = f"  ${row['cost_usd']:.3f}" if isinstance(row.get("cost_usd"), (int, float)) else ""
-                print(f"  {case.id} {variant:<9} #{trial}: {outcome}{cost}")
+                print(f"  {case.id} {variant:<7} #{trial}: {outcome}{cost}")
                 if row.get("mcp_servers"):
                     print("  warning: MCP servers were loaded in this run; replays should run without them.")
     ids = {c.id for c in cases}
-    state = auto.load_state(workdir)
-    state["rules_tested_with"] = store.read_json(workdir / store.META).get("latest_model") or state.get("rules_tested_with")
-    auto.save_state(workdir, state)
+    if "claude-code" in agents and not agents["claude-code"].local:
+        state = auto.load_state(workdir)
+        state["rules_tested_with"] = store.read_json(workdir / store.META).get("latest_model") or state.get("rules_tested_with")
+        auto.save_state(workdir, state)
     if picked and root.is_dir() and not any(root.iterdir()):
         root.rmdir()
     print()
@@ -469,7 +517,7 @@ def cmd_doctor(args, workdir: Path) -> int:
         print(f"ok    replay copies will go in a folder Claude Code trusts: {root}")
     else:
         target = Path(args.replay_root).expanduser() if args.replay_root else default_root
-        print(f"fail  no trusted folder for replay copies, so the claude_md variant can't load its rule: {target}")
+        print(f"fail  no trusted folder for replay copies, so the file variant can't load its rule in Claude Code: {target}")
         print(_indent(_trust_help(target)))
         good = False
     ready = [c for c in cases if not c.problems()]

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from twice import store
+from twice import sources, store
 from twice.cluster import Lesson, build_lessons
 from twice.mine import mine
 from twice.model import Turn
@@ -17,33 +18,29 @@ from twice.sources import claude_code
 
 def mine_into(
     workdir: Path,
-    root: Path,
+    roots: dict[str, Path] | Path,
     threshold: float = DEFAULT_THRESHOLD,
     project: str | None = None,
     since: str | None = None,
 ) -> tuple[list[Turn], dict, int]:
-    """Mine every session under `root` into `workdir`. Returns (turns, meta, unreadable files)."""
+    """Mine every session under `roots` ({source: folder}; a bare folder means Claude Code) into
+    `workdir`. Returns (turns, meta, unreadable files)."""
+    if not isinstance(roots, dict):
+        roots = {claude_code.SOURCE: Path(roots)}
+    loaded, _, skipped = sources.load(roots, replay_roots(workdir))
     sessions = []
-    skipped = 0
-    for path in claude_code.discover(root):
-        try:
-            session = claude_code.load_session(path)
-        except OSError:
-            skipped += 1
-            continue
-        if session is None:
-            continue
+    for session in loaded:
         if project and project.lower() not in session.project.lower():
             continue
         if since and session.ended[:10] < since:
             continue
         sessions.append(session)
     turns = mine(sessions, threshold)
-    latest = max(sessions, key=lambda s: s.ended, default=None)
+    latest = max((s for s in sessions if s.source == claude_code.SOURCE), key=lambda s: s.ended, default=None)
     meta = {
         "mined_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": claude_code.SOURCE,
-        "root": str(root),
+        "roots": {name: str(root) for name, root in roots.items()},
+        "sources": dict(Counter(s.source for s in sessions)),
         "sessions": len(sessions),
         "projects": len({s.project for s in sessions}),
         "threshold": threshold,
@@ -66,6 +63,23 @@ class ReportResult:
     @property
     def complete(self) -> bool:
         return bool(self.flagged) and self.judged >= self.flagged
+
+
+def replay_roots(workdir: Path) -> list[Path]:
+    """Folders replay copies were made in, so sessions there are never mined as the developer's own."""
+    recorded = store.read_json(workdir / "state.json").get("replay_roots") or []
+    return [workdir / "replays", *(Path(p) for p in recorded if isinstance(p, str))]
+
+
+def roots_from_meta(meta: dict) -> dict[str, Path]:
+    """The folders the last `twice mine` read, or every source's default folder."""
+    roots = meta.get("roots")
+    if isinstance(roots, dict) and roots:
+        return {name: Path(root) for name, root in roots.items() if name in sources.ADAPTERS}
+    roots = sources.default_roots()
+    if meta.get("root"):  # twice 0.3 and earlier read Claude Code only; keep its folder, add the rest
+        roots[claude_code.SOURCE] = Path(meta["root"])
+    return roots
 
 
 def ok_judgments(workdir: Path) -> dict[str, dict]:

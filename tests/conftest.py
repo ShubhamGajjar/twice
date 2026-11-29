@@ -108,6 +108,16 @@ class SessionWriter:
         return path
 
 
+@pytest.fixture(autouse=True)
+def no_real_agent_logs(tmp_path_factory, monkeypatch):
+    """Point every agent's default log folder at an empty one, so tests never read real sessions."""
+    empty = tmp_path_factory.mktemp("no-agent-logs")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(empty / "claude"))
+    monkeypatch.setenv("CODEX_HOME", str(empty / "codex"))
+    monkeypatch.setenv("GEMINI_CLI_HOME", str(empty / "gemini"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(empty / "xdg"))
+
+
 def build_demo_root(root: Path) -> Path:
     """Two projects, three sessions; the em dash correction repeats across two sessions."""
     s1 = SessionWriter("sess-a", "/work/webapp")

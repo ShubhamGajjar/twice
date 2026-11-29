@@ -16,6 +16,11 @@ accepts an API key only). So the baseline is "your setup without this rule".
 
 A project CLAUDE.md only loads when the folder is trusted in Claude Code, which
 is why replay copies live under one folder you trust once (see `twice doctor`).
+
+With `--model ollama/<model>`, Claude Code talks to a local model through Ollama's
+Anthropic-compatible API instead of your account, so replays cost nothing.
+
+Runners for Codex, OpenCode and Gemini CLI are in `runners.py`.
 """
 
 from __future__ import annotations
@@ -43,6 +48,7 @@ class AgentRun:
     denials: list[dict] = field(default_factory=list)
     mcp_servers: list = field(default_factory=list)
     cost_usd: float | None = None
+    tokens: int | None = None
     turns: int | None = None
     duration_ms: int | None = None
     transcript: list[str] = field(default_factory=list)
@@ -53,8 +59,20 @@ class AgentRun:
         return self.exit_code == 0 and not self.timed_out and not self.is_error
 
 
+def local_model(model: str | None) -> str | None:
+    """"ollama/qwen3:8b" -> "qwen3:8b"; None for a hosted model."""
+    if model and model.startswith("ollama/") and len(model) > len("ollama/"):
+        return model[len("ollama/"):]
+    return None
+
+
 class ClaudeCodeAgent:
     name = "claude-code"
+    label = "Claude Code"
+    rules_files = ("CLAUDE.md",)
+    supports_system = True
+    supports_local = True
+    needs_trust = True  # a project CLAUDE.md only loads in a folder Claude Code trusts
 
     def __init__(self, model: str | None = None, max_budget_usd: float | None = None, timeout: int = 900, executable: str = "claude"):
         self.model = model
@@ -62,8 +80,21 @@ class ClaudeCodeAgent:
         self.timeout = timeout
         self.executable = executable
 
+    @property
+    def local(self) -> str | None:
+        return local_model(self.model)
+
     def available(self) -> bool:
         return shutil.which(self.executable) is not None
+
+    def problem(self) -> str | None:
+        return None if self.available() else f"{self.executable} is not installed"
+
+    def rules_file(self, copy: Path) -> Path:
+        return copy / "CLAUDE.md"
+
+    def preview(self, cwd: Path, system_rule: str | None, tools: list[str]) -> list[str]:
+        return self.command(system_rule, tools)
 
     def command(self, system_rule: str | None, tools: list[str]) -> list[str]:
         cmd = [
@@ -77,8 +108,8 @@ class ClaudeCodeAgent:
             "--disallowedTools", ",".join(BLOCKED_TOOLS),
         ]
         if self.model:
-            cmd += ["--model", self.model]
-        if self.max_budget_usd:
+            cmd += ["--model", self.local or self.model]
+        if self.max_budget_usd and not self.local:
             cmd += ["--max-budget-usd", f"{self.max_budget_usd:g}"]
         if system_rule:
             cmd += ["--append-system-prompt", system_rule]
@@ -87,13 +118,25 @@ class ClaudeCodeAgent:
     def environment(self) -> dict[str, str]:
         env = dict(os.environ)
         env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+        if self.local:
+            env.update({
+                "ANTHROPIC_BASE_URL": os.environ.get("OLLAMA_HOST_URL", "http://localhost:11434"),
+                "ANTHROPIC_AUTH_TOKEN": "ollama",
+                "ANTHROPIC_API_KEY": "",
+                # Background work (titles, subagents) would otherwise ask for Claude models by name.
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL": self.local,
+                "ANTHROPIC_DEFAULT_SONNET_MODEL": self.local,
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": self.local,
+                "CLAUDE_CODE_SUBAGENT_MODEL": self.local,
+            })
         return env
 
     def run(self, cwd: Path, prompt: str, system_rule: str | None, tools: list[str]) -> AgentRun:
         cmd = self.command(system_rule, tools)
         try:
+            env = {**self.environment(), "PWD": str(cwd)}
             proc = subprocess.run(
-                cmd, check=False, input=prompt, cwd=cwd, env=self.environment(),
+                cmd, check=False, input=prompt, cwd=cwd, env=env,
                 capture_output=True, text=True, timeout=self.timeout,
             )
         except subprocess.TimeoutExpired as exc:
@@ -106,6 +149,8 @@ class ClaudeCodeAgent:
             return AgentRun(exit_code=127, is_error=True, error=str(exc))
         run = parse_stream(proc.stdout.splitlines(), exit_code=proc.returncode)
         run.stderr = proc.stderr[-2000:]
+        if self.local:
+            run.cost_usd = 0.0  # Claude Code prices tokens as if they were Claude's; a local model is free
         if proc.returncode != 0 and not run.error:
             run.error = (proc.stderr.strip().splitlines() or [f"exit {proc.returncode}"])[-1][:300]
         return run
@@ -144,6 +189,9 @@ def parse_stream(lines: list[str], exit_code: int = 0) -> AgentRun:
             cost = event.get("total_cost_usd", event.get("cost_usd"))
             run.cost_usd = float(cost) if isinstance(cost, (int, float)) else None
             run.turns = event.get("num_turns")
+            usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
+            counted = [v for k, v in usage.items() if k.endswith("_tokens") and isinstance(v, int)]
+            run.tokens = sum(counted) if counted else None
             run.duration_ms = event.get("duration_ms")
             run.denials = event.get("permission_denials") or []
     run.assistant_text = "\n".join(texts)

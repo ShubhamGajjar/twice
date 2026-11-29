@@ -39,6 +39,7 @@ from twice.model import (
 )
 
 SOURCE = "claude-code"
+LABEL = "Claude Code"
 
 _RECORD_TYPE = re.compile(r'"type":\s*"(user|assistant)"')
 _HARNESS_PREFIXES = (
@@ -69,6 +70,11 @@ def discover(root: Path | None = None) -> list[Path]:
     if not root.is_dir():
         return []
     return sorted(p for p in root.glob("*/*.jsonl") if p.is_file())
+
+
+def load_sessions(path: Path) -> list[Session]:
+    session = load_session(path)
+    return [session] if session else []
 
 
 def load_session(path: Path) -> Session | None:

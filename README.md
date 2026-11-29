@@ -20,8 +20,9 @@ to run.
 /plugin install twice --marketplace ShubhamGajjar/twice
 ```
 
-You need Python 3.10+ and git; there is nothing to pip install. twice is early (v0.3) and works
-with Claude Code only, for now.
+You need Python 3.10+ and git; there is nothing to pip install. twice is early (v0.4). It reads
+corrections from **Claude Code, Codex, Gemini CLI and OpenCode**, and runs on its own inside
+Claude Code. Other agents use [the command line](docs/usage.md#other-agents-and-local-models).
 
 ## What it saves
 
@@ -39,13 +40,13 @@ in, and `twice pending` shows what each repeated correction has cost you so far
 
 ## How it works
 
-1. **After every session**, a hook reads your Claude Code logs on your machine and records the
+1. **After every session**, a hook reads your agents' logs on your machine and records the
    moments you pushed back ("no, I said...", "remove that", "why did you...").
 2. **When a correction shows up in two sessions**, Claude mentions it once, at the start of your
    next session.
 3. **Say yes**, and Claude writes a rule, then replays your original request in a throwaway copy
    of the project 5 times without the rule and 5 times with it. It tells you the spending cap
-   first ($1 per run by default).
+   first ($1 per run by default), or runs it free on a local model through Ollama.
 4. **The rule goes into `CLAUDE.md` only if the mistakes drop.** If they don't, Claude suggests
    enforcing it with a hook instead.
 
@@ -54,15 +55,15 @@ When your model changes, Claude offers to re-test your rules.
 ## Privacy
 
 Logs are read and stored on your machine, in `~/.twice` (readable only by you), with secrets and
-email addresses redacted. The plugin sends nothing anywhere. Replays run on your own Claude Code
-account, and only after you say yes.
+email addresses redacted. The plugin sends nothing anywhere. Replays run on your own account,
+or on a local model, and only after you say yes.
 
 ## More
 
 - [Using twice](docs/usage.md): example output, how replays work, and every step from the command line
 - [Design](docs/design.md): the evidence, how replays are isolated, and how detection accuracy is measured
-- **Next:** pruning rules that never fire, a hook variant, a Codex adapter, and a GitHub Action
-  that re-tests rules on pull requests
+- **Next:** pruning rules that never fire, a hook variant, more agents (Cursor, Aider), and a
+  GitHub Action that re-tests rules on pull requests
 - **Contributing:** adapters for other agents, signal rules for other languages, and synthetic
   test cases for misses. See [CONTRIBUTING.md](CONTRIBUTING.md), and never include real session data.
 

@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from twice import gitutil
+from twice import gitutil, sources
 from twice.checks import CHECK_TYPES, EXAMPLES, validate
 from twice.model import HUMAN, Turn
 from twice.redact import redact
@@ -40,6 +40,7 @@ class Case:
     correction: str = ""
     created_at: str = ""
     notes: str = ""
+    agent: str = ""  # the agent the correction came from; replays use it unless --agent says otherwise
 
     def problems(self) -> list[str]:
         out = []
@@ -117,14 +118,12 @@ def unique_id(workdir: Path, base: str) -> str:
     return candidate
 
 
-def find_session_file(root: Path, session_id: str) -> Path | None:
-    return next(iter(sorted(Path(root).glob(f"*/{session_id}.jsonl"))), None)
-
-
-def triggering_prompt(turn: Turn, root: Path) -> tuple[str, str]:
+def triggering_prompt(turn: Turn, roots: dict[str, Path]) -> tuple[str, str]:
     """The developer message that started the agent work being corrected, and its timestamp."""
-    path = find_session_file(root, turn.session_id)
-    session = claude_code.load_session(path) if path else None
+    source = turn.source or claude_code.SOURCE
+    adapter = sources.ADAPTERS.get(source)
+    root = (roots.get(source) or adapter.default_root()) if adapter else None
+    session = sources.find_session(source, root, turn.session_id) if root else None
     if session is None:
         return "", ""
     uuid = turn.id.split(":", 1)[1] if ":" in turn.id else ""
@@ -137,8 +136,10 @@ def triggering_prompt(turn: Turn, root: Path) -> tuple[str, str]:
     return "", ""
 
 
-def scaffold(turn: Turn, root: Path, rule: str, workdir: Path, case_id: str | None = None) -> Case:
-    prompt, prompt_ts = triggering_prompt(turn, root)
+def scaffold(turn: Turn, roots: dict[str, Path] | Path, rule: str, workdir: Path, case_id: str | None = None) -> Case:
+    if not isinstance(roots, dict):
+        roots = {claude_code.SOURCE: Path(roots)}
+    prompt, prompt_ts = triggering_prompt(turn, roots)
     repo = gitutil.toplevel(turn.project) if turn.project else None
     commit = gitutil.commit_before(repo, prompt_ts or turn.timestamp, turn.git_branch) if repo else None
     subdir = ""
@@ -163,4 +164,5 @@ def scaffold(turn: Turn, root: Path, rule: str, workdir: Path, case_id: str | No
         correction=turn.text,
         created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         notes=" ".join(notes),
+        agent=turn.source if turn.source in sources.ADAPTERS else "",
     )

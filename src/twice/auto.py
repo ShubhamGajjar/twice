@@ -25,7 +25,6 @@ from pathlib import Path
 from twice import pipeline, store
 from twice.model import Cost
 from twice.signals import DEFAULT_THRESHOLD
-from twice.sources import claude_code
 
 STATE = "state.json"
 RECENT_DAYS = 21  # only raise corrections that came up again recently
@@ -169,9 +168,9 @@ def refresh(workdir: Path, force: bool = False) -> bool:
             return False
         meta = store.read_json(workdir / store.META)
         filters = meta.get("filters") or {}
-        root = Path(meta.get("root") or claude_code.default_root())
         turns, meta, _ = pipeline.mine_into(
-            workdir, root, meta.get("threshold", DEFAULT_THRESHOLD), filters.get("project"), filters.get("since")
+            workdir, pipeline.roots_from_meta(meta), meta.get("threshold", DEFAULT_THRESHOLD),
+            filters.get("project"), filters.get("since"),
         )
         pipeline.write_report(workdir, turns, meta)
         state = load_state(workdir)

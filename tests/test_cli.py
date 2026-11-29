@@ -8,7 +8,7 @@ from twice.store import JUDGMENTS, LABELS, META, REPORT_JSON, REPORT_MD, TURNS, 
 def test_sources(demo_root, capsys):
     assert main(["sources", "--claude-dir", str(demo_root)]) == 0
     out = capsys.readouterr().out
-    assert "3 Claude Code sessions" in out and "-work-webapp" in out
+    assert "Claude Code  3 session files" in out
 
 
 def test_mine_writes_outputs(demo_root, workdir, capsys):
@@ -30,7 +30,7 @@ def test_mine_filters(demo_root, workdir):
 
 def test_mine_without_sessions(tmp_path, workdir, capsys):
     assert main(["mine", "--claude-dir", str(tmp_path / "none"), "--workdir", str(workdir)]) == 1
-    assert "No Claude Code sessions" in capsys.readouterr().out
+    assert "No agent sessions found" in capsys.readouterr().out
 
 
 def test_commands_need_mine_first(workdir, capsys):
@@ -121,32 +121,22 @@ def test_replay_end_to_end_with_fake_agent(tmp_path, workdir, monkeypatch, capsy
     from test_replay import FakeAgent
 
     import twice.agent
+    import twice.runners
 
     repo = _case_setup(tmp_path, workdir)
     main(["case", "new", "--lesson", "1", "--rule", "Never use em dashes in UI copy.", "--workdir", str(workdir)])
     _add_check(workdir, "never-use-em-dashes-in-ui")
-
-    class Agent(FakeAgent):
-        def __init__(self, **kwargs):
-            super().__init__()
-
-        def available(self):
-            return True
-
-        def command(self, rule, tools):
-            return ["claude", "-p"] + (["--append-system-prompt", rule] if rule else [])
-
-    monkeypatch.setattr(twice.agent, "ClaudeCodeAgent", Agent)
+    monkeypatch.setitem(twice.runners.RUNNERS, "claude-code", FakeAgent)
     monkeypatch.setattr(twice.agent, "trusted", lambda path, config=None: True)
     capsys.readouterr()
-    assert main(["replay", "--workdir", str(workdir), "--trials", "3", "--yes", "--variants", "none,claude_md,system"]) == 0
+    assert main(["replay", "--workdir", str(workdir), "--trials", "3", "--yes", "--variants", "none,claude_md,system"]) == 0  # old name still works
     out = capsys.readouterr().out
     assert out.count("MISTAKE") == 3 and out.count("clean") == 6
     assert "the rule helps" not in out or "p=" in out
     assert len(read_jsonl(workdir / "replays.jsonl")) == 9
     assert main(["results", "--workdir", str(workdir)]) == 0
     results = capsys.readouterr().out
-    assert "none" in results and "claude_md" in results and "system" in results
+    assert "none" in results and "file" in results and "system" in results
     # 3/3 vs 0/3 gives p = 0.05, which is not below 0.05
     assert "fewer mistakes with the rule, but not enough runs to be sure" in results
     assert not (repo / "welcome.txt").exists()
@@ -156,7 +146,12 @@ def test_replay_end_to_end_with_fake_agent(tmp_path, workdir, monkeypatch, capsy
 
 
 def test_replay_refuses_untrusted_root_for_claude_md(tmp_path, workdir, monkeypatch, capsys):
+    from test_replay import FakeAgent
+
     import twice.agent
+    import twice.runners
+
+    monkeypatch.setitem(twice.runners.RUNNERS, "claude-code", FakeAgent)
 
     _case_setup(tmp_path, workdir)
     main(["case", "new", "--lesson", "1", "--rule", "Never use em dashes.", "--workdir", str(workdir)])

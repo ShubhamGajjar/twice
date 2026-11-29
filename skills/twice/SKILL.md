@@ -22,7 +22,7 @@ In a few lines, tell the user:
 - **what it has cost so far:** the time and tokens from `cost`, as a rough figure ("about 6 minutes and 2M tokens, mostly cached context, across 3 corrections"). A one-line rule adds about 20 tokens to every request, so a rule that works is far cheaper than the redos it prevents.
 - **the rule:** one imperative sentence that would have prevented the mistake, for example "Never use em dashes in user-facing text."
 - **the check:** how a replay will detect the mistake
-- **the test:** 5 runs without the rule and 5 with it, which model, and the spending cap (default $1 per run, so at most $10)
+- **the test:** 5 runs without the rule and 5 with it, which model, and the spending cap (default $1 per run, so at most $10). If `ollama list` shows a local coding model, offer to run the test on it for free with `--model ollama/<model>`, noting that a local model may behave differently from the one they use.
 
 Ask once. Never start a replay without a yes: it runs Claude Code sessions on the user's account.
 
@@ -47,7 +47,9 @@ twice replay <short-name> --yes
 
 `case new` fills in the original request, repository and commit from the log. If it reports a problem (the folder is not a git repository, or there is no commit before that moment), tell the user the case can't be replayed as is. If the mistake depended on earlier conversation, pass `--prompt` with that context added to the request.
 
-`replay` runs 5 trials of `none` (no rule) and `claude_md` (rule in the project's CLAUDE.md) in throwaway copies kept in a folder Claude Code trusts. If it says no trusted folder is available, show the user the one-line fix it prints, or rerun with `--variants none,system`. Add `--model` to test with the model the user works with; otherwise their Claude Code default is used.
+`replay` runs 5 trials of `none` (no rule) and `file` (rule in the project's CLAUDE.md, or AGENTS.md / GEMINI.md for other agents) in throwaway copies kept in a folder Claude Code trusts. If it says no trusted folder is available, show the user the one-line fix it prints, or rerun with `--variants none,system`. Add `--model` to test with the model the user works with; otherwise their Claude Code default is used.
+
+A correction can come from Codex, Gemini CLI or OpenCode too (the `examples` don't say which; `twice case show <id>` shows the case's `agent`). The replay then uses that agent unless you pass `--agent claude-code`. If the rule belongs in that agent's file rather than CLAUDE.md, say so when you report.
 
 ## 4. Report, then apply on a yes
 

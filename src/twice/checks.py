@@ -83,8 +83,11 @@ def evaluate(check: dict, ev: Evidence) -> tuple[bool, str]:
         return hit is not None, f"changed {hit}" if hit else ""
     if kind == "tool_call":
         rx = re.compile(check["pattern"]) if check.get("pattern") else None
+        wanted = str(check["tool"]).lower()
         for call in ev.tool_calls:
-            if call.get("name") != check["tool"]:
+            # Runners give each call Claude Code's name for it ("Bash", "Edit"), so one check works for
+            # every agent; the agent's own name ("run_shell_command") matches too.
+            if wanted not in (str(call.get("name", "")).lower(), str(call.get("raw_name", "")).lower()):
                 continue
             text = json.dumps(call.get("input", {}), ensure_ascii=False)
             if rx is None or rx.search(text):

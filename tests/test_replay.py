@@ -15,9 +15,23 @@ class FakeAgent:
     """Writes UI copy with an em dash unless a rule about em dashes reaches it."""
 
     name = "fake"
+    label = "Fake agent"
+    supports_system = True
+    needs_trust = True
+    model = None
+    local = None
 
-    def __init__(self):
+    def __init__(self, **kwargs):
         self.calls = []
+
+    def problem(self):
+        return None
+
+    def rules_file(self, copy):
+        return Path(copy) / "CLAUDE.md"
+
+    def preview(self, cwd, rule, tools):
+        return ["claude", "-p"] + (["--append-system-prompt", rule] if rule else [])
 
     def run(self, cwd, prompt, system_rule, tools):
         cwd = Path(cwd)
@@ -70,7 +84,7 @@ def test_copies_are_isolated_and_cleaned_up(repo_case, tmp_path):
     assert _status(repo) == "" and not (repo / "welcome.txt").exists()
     branches = subprocess.run(["git", "branch", "--list"], check=False, cwd=repo, capture_output=True, text=True).stdout
     assert branches.strip() == "* main"
-    assert (tmp_path / "t" / "no-em-dash-claude_md-1.jsonl").exists()
+    assert (tmp_path / "t" / "no-em-dash-file-1.jsonl").exists()
     assert row["status"] == "ok"
 
 
@@ -99,9 +113,9 @@ def test_summary_and_verdicts():
     rows = [{"case_id": "c", "variant": "none", "status": "ok", "mistake": True, "cost_usd": 0.1} for _ in range(5)]
     rows += [{"case_id": "c", "variant": "claude_md", "status": "ok", "mistake": False, "cost_usd": 0.1} for _ in range(5)]
     rows += [{"case_id": "c", "variant": "claude_md", "status": "error", "mistake": None}]
-    summary = summarize(rows)["c"]
-    assert summary["none"]["mistakes"] == 5 and summary["claude_md"]["runs"] == 5 and summary["claude_md"]["errors"] == 1
-    label, p = verdict(summary["none"], summary["claude_md"])
+    summary = summarize(rows)["c"]  # rows written before 0.4 call the file variant "claude_md"
+    assert summary["none"]["mistakes"] == 5 and summary["file"]["runs"] == 5 and summary["file"]["errors"] == 1
+    label, p = verdict(summary["none"], summary["file"])
     assert label == "the rule helps" and p == pytest.approx(1 / 252)
     text = format_summary({"c": summary})
     assert "the rule helps" in text and "cost so far: $1.00" in text

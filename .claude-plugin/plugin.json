@@ -1,7 +1,7 @@
 {
   "name": "twice",
   "description": "Never correct your coding agent twice: notices the corrections you keep repeating and tests whether a rule actually fixes them before it goes into CLAUDE.md.",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "author": {
     "name": "Shubham Gajjar",
     "url": "https://github.com/ShubhamGajjar"

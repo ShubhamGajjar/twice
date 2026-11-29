@@ -23,9 +23,10 @@ from twice.score import wilson
 
 VARIANTS = {
     "none": "no rule (your setup as it was)",
-    "claude_md": "rule added to the repository's CLAUDE.md",
-    "system": "rule appended to the system prompt",
+    "file": "rule added to the agent's instructions file (CLAUDE.md, AGENTS.md or GEMINI.md)",
+    "system": "rule added to the system prompt (Claude Code and Codex)",
 }
+ALIASES = {"claude_md": "file"}  # the name before twice 0.4
 MIN_TRIALS_FOR_VERDICT = 3
 RULE_BLOCK = "\n## Rules\n\n- {rule}\n"
 
@@ -40,17 +41,32 @@ def prepare_copy(case: Case, root: Path, label: str) -> Path:
     return dest
 
 
-def apply_variant(copy: Path, case: Case, variant: str) -> str | None:
-    """Set up the copy for `variant`. Returns text for --append-system-prompt, if any."""
-    if variant == "claude_md":
-        path = copy / "CLAUDE.md"
+def variant_name(variant: str) -> str:
+    return ALIASES.get(variant, variant)
+
+
+def apply_variant(copy: Path, case: Case, variant: str, agent=None) -> str | None:
+    """Set up the copy for `variant`. Returns text for the system prompt, if any."""
+    variant = variant_name(variant)
+    if variant == "file":
+        path = agent.rules_file(copy) if hasattr(agent, "rules_file") else copy / "CLAUDE.md"
         existing = path.read_text(encoding="utf-8") if path.exists() else "# Project instructions\n"
         path.write_text(existing.rstrip() + "\n" + RULE_BLOCK.format(rule=case.rule), encoding="utf-8")
     elif variant == "system":
+        if agent is not None and not getattr(agent, "supports_system", True):
+            raise ValueError(f"{getattr(agent, 'label', 'this agent')} has no option to add to its system prompt")
         return case.rule
     elif variant != "none":
         raise ValueError(f"unknown variant {variant!r}")
     return None
+
+
+def group_label(row: dict) -> str:
+    """Results are kept apart per agent, and per local model, so they never mix."""
+    agent = row.get("agent") or "claude-code"
+    spec = str(row.get("model_arg") or "")
+    extra = [x for x in (agent if agent != "claude-code" else "", spec if spec.startswith("ollama/") else "") if x]
+    return f"{row['case_id']} ({', '.join(extra)})" if extra else str(row["case_id"])
 
 
 def snapshot(copy: Path) -> None:
@@ -68,18 +84,20 @@ def collect_changes(copy: Path) -> tuple[list[str], list[str]]:
 
 
 def run_trial(case: Case, variant: str, trial: int, agent, root: Path, run_id: str, transcripts: Path | None = None, keep: bool = False) -> dict:
+    variant = variant_name(variant)
     row = {
         "run_id": run_id,
         "case_id": case.id,
         "variant": variant,
         "trial": trial,
         "agent": getattr(agent, "name", "agent"),
+        "model_arg": getattr(agent, "model", None),
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     copy = None
     try:
         copy = prepare_copy(case, root, f"{case.id}-{variant}-{trial}")
-        system_rule = apply_variant(copy, case, variant)
+        system_rule = apply_variant(copy, case, variant, agent)
         snapshot(copy)
         cwd = copy / case.subdir if case.subdir else copy
         run = agent.run(cwd, case.prompt, system_rule, case.tools)
@@ -101,6 +119,7 @@ def run_trial(case: Case, variant: str, trial: int, agent, root: Path, run_id: s
             changed_files=files,
             model=run.model,
             cost_usd=run.cost_usd,
+            tokens=getattr(run, "tokens", None),
             turns=run.turns,
             duration_ms=run.duration_ms,
             denied_tools=sorted({str(d.get("tool_name", "")) for d in run.denials if isinstance(d, dict)} - {""}),
@@ -113,6 +132,8 @@ def run_trial(case: Case, variant: str, trial: int, agent, root: Path, run_id: s
             row["copy"] = str(copy)
     except gitutil.GitError as exc:
         row.update(status="error", error=f"git: {exc}", mistake=None)
+    except ValueError as exc:
+        row.update(status="error", error=str(exc), mistake=None)
     finally:
         if copy is not None and not keep:
             shutil.rmtree(copy, ignore_errors=True)
@@ -138,7 +159,7 @@ def summarize(rows: list[dict]) -> dict[str, dict[str, dict]]:
     """{case_id: {variant: stats}} over successful runs."""
     grouped: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
     for row in rows:
-        grouped[row["case_id"]][row["variant"]].append(row)
+        grouped[group_label(row)][variant_name(row["variant"])].append(row)
     out: dict[str, dict[str, dict]] = {}
     for case_id, variants in grouped.items():
         out[case_id] = {}
@@ -146,6 +167,7 @@ def summarize(rows: list[dict]) -> dict[str, dict[str, dict]]:
             ok = [r for r in items if r.get("status") == "ok"]
             hits = sum(1 for r in ok if r.get("mistake"))
             costs = [r["cost_usd"] for r in items if isinstance(r.get("cost_usd"), (int, float))]
+            tokens = [r["tokens"] for r in items if isinstance(r.get("tokens"), int)]
             lo, hi = wilson(hits, len(ok))
             out[case_id][variant] = {
                 "runs": len(ok),
@@ -154,6 +176,7 @@ def summarize(rows: list[dict]) -> dict[str, dict[str, dict]]:
                 "rate": hits / len(ok) if ok else None,
                 "ci": (lo, hi),
                 "cost_usd": sum(costs) if costs else None,
+                "tokens": sum(tokens) if tokens else None,
             }
     return out
 
@@ -191,7 +214,11 @@ def format_summary(summary: dict[str, dict[str, dict]]) -> str:
                 text = label + (f" (p={p:.3f})" if p is not None else "")
             lines.append(f"  {variant:<10} {s['mistakes']:>4}/{s['runs']:<4} {rate:>6}  {ci:<11} {s['errors']:>6}  {text}")
         costs = [s["cost_usd"] for s in variants.values() if s["cost_usd"] is not None]
-        if costs:
-            lines.append(f"  cost so far: ${sum(costs):.2f}")
+        tokens = sum(s.get("tokens") or 0 for s in variants.values())
+        spent = f"${sum(costs):.2f}" if costs else ""
+        if tokens:
+            spent = f"{spent}, {tokens:,} tokens" if spent else f"{tokens:,} tokens"
+        if spent:
+            lines.append(f"  cost so far: {spent}")
         lines.append("")
     return "\n".join(lines).rstrip()
