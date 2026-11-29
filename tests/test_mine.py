@@ -88,7 +88,7 @@ def test_pasted_material_does_not_count():
 
 
 def test_cost_of_the_response_is_recorded(tmp_path):
-    from tests.conftest import SessionWriter
+    from conftest import SessionWriter
 
     usage = {"input_tokens": 10, "cache_creation_input_tokens": 90, "cache_read_input_tokens": 1000, "output_tokens": 50}
     w = SessionWriter("sess-cost", "/work/app")
