@@ -16,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import PurePath
 
-from twice.model import Turn
+from twice.model import Cost, Turn
 
 _STOPWORDS = frozenset(
     ["a", "about", "above", "after", "again", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "can", "could", "did", "do", "does", "doing", "down", "during", "each", "few", "for", "from", "further", "had", "has", "have", "having", "he", "her", "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself", "just", "let", "me", "more", "most", "my", "no", "nor", "not", "now", "of", "off", "on", "once", "only", "or", "other", "our", "ours", "out", "over", "own", "same", "she", "should", "so", "some", "such", "than", "that", "the", "their", "theirs", "them", "then", "there", "these", "they", "this", "those", "through", "to", "too", "under", "until", "up", "us", "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will", "with", "would", "you", "your", "yours", "yourself", "please", "okay", "ok", "yeah", "yes", "like", "make", "sure", "want", "need", "going", "get", "got", "thing", "things", "one", "use", "used", "using"]
@@ -33,6 +33,7 @@ class Lesson:
     first_seen: str
     last_seen: str
     examples: list[str] = field(default_factory=list)
+    cost: Cost = field(default_factory=Cost)  # the agent's replies to these corrections, summed
 
     @property
     def count(self) -> int:
@@ -48,6 +49,7 @@ class Lesson:
             "last_seen": self.last_seen,
             "examples": self.examples,
             "turn_ids": self.turn_ids,
+            "cost": self.cost.to_dict(),
         }
 
 
@@ -133,6 +135,9 @@ def build_lessons(
         member_turns = [kept[i] for i in members]
         member_texts = [texts[i] for i in members]
         stamps = sorted(t.timestamp for t in member_turns if t.timestamp)
+        cost = Cost()
+        for t in member_turns:
+            cost.add(t.cost)
         lessons.append(
             Lesson(
                 label=_label(member_texts, use_text=bool(judgments)),
@@ -142,6 +147,7 @@ def build_lessons(
                 first_seen=stamps[0] if stamps else "",
                 last_seen=stamps[-1] if stamps else "",
                 examples=[_clip(t.text) for t in member_turns[:max_examples]],
+                cost=cost,
             )
         )
     lessons.sort(key=lambda l: (l.sessions, l.count, l.last_seen), reverse=True)

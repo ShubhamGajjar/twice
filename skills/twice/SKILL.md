@@ -11,7 +11,7 @@ twice keeps a record of the moments the user corrected you in past Claude Code s
 
 ## 1. Look at what repeats
 
-`twice pending --json` lists repeated corrections with `sessions`, `examples`, `latest_turn` and `turn_ids`. They come from text matching, so judge each one yourself: a real correction pushes back on something you did ("no, I said...", "remove that", "why did you..."). A new request is not a correction.
+`twice pending --json` lists repeated corrections with `sessions`, `examples`, `latest_turn`, `turn_ids` and `cost` (what your replies to those corrections took: `seconds`, `calls`, `tokens`, and how many of the tokens were `cached_tokens`). They come from text matching, so judge each one yourself: a real correction pushes back on something you did ("no, I said...", "remove that", "why did you..."). A new request is not a correction.
 
 If the user doesn't want to act on one, run `twice dismiss --turns <turn_ids...>` so it isn't raised again.
 
@@ -19,6 +19,7 @@ If the user doesn't want to act on one, run `twice dismiss --turns <turn_ids...>
 
 In a few lines, tell the user:
 
+- **what it has cost so far:** the time and tokens from `cost`, as a rough figure ("about 6 minutes and 2M tokens, mostly cached context, across 3 corrections"). A one-line rule adds about 20 tokens to every request, so a rule that works is far cheaper than the redos it prevents.
 - **the rule:** one imperative sentence that would have prevented the mistake, for example "Never use em dashes in user-facing text."
 - **the check:** how a replay will detect the mistake
 - **the test:** 5 runs without the rule and 5 with it, which model, and the spending cap (default $1 per run, so at most $10)

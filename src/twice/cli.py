@@ -18,6 +18,7 @@ from pathlib import Path
 from twice import __version__, auto, pipeline, store
 from twice.cases import list_cases, load_case, save_case, scaffold
 from twice.label import pick_sample, run_labeling
+from twice.model import Cost
 from twice.score import format_scores, judge_agreement, miner_metrics, threshold_sweep
 from twice.signals import DEFAULT_THRESHOLD
 from twice.sources import claude_code
@@ -548,6 +549,9 @@ def cmd_pending(args, workdir: Path) -> int:
         print(f"Lesson {item['lesson']}: {item['sessions']} sessions, {item['count']}x, last {item['last_seen'][:10]}{where}")
         for example in item["examples"][:3]:
             print(f"  > {_short(example, 110)}")
+        cost = Cost.from_dict(item.get("cost"))
+        if cost.calls:
+            print(f"  the agent's replies to it took {cost.describe()}")
         print(f"  latest turn: {item['latest_turn']}")
     return 0
 

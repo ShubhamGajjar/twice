@@ -182,3 +182,22 @@ def test_plugin_files_are_consistent():
             assert "${CLAUDE_PLUGIN_ROOT}/scripts/twice" in command
     skill = (REPO / "skills" / "twice" / "SKILL.md").read_text()
     assert skill.startswith("---\nname: twice\ndescription: ")
+
+
+def test_note_and_pending_say_what_the_corrections_cost(mined, monkeypatch, capsys):
+    monkeypatch.delenv("CLAUDE_PLUGIN_ROOT", raising=False)
+    report = store.read_json(mined / store.REPORT_JSON)
+    report["lessons"][0]["cost"] = {"calls": 6, "input_tokens": 20_000, "cached_tokens": 1_400_000, "output_tokens": 9_000, "seconds": 400}
+    store.write_json(mined / store.REPORT_JSON, report)
+    assert "took 7 min, 6 calls, 1.4M tokens (most of it cached context)" in auto.session_start_note(mined, None)
+    assert main(["pending", "--workdir", str(mined)]) == 0
+    assert "the agent's replies to it took 7 min" in capsys.readouterr().out
+
+
+def test_cost_description():
+    from twice.model import Cost
+
+    assert Cost(calls=1, input_tokens=900, output_tokens=150, seconds=42).describe() == "42 s, 1 call, 1.1k tokens"
+    assert Cost(calls=3, cached_tokens=2_500_000, output_tokens=4_000, seconds=125).describe() == (
+        "2 min, 3 calls, 2.5M tokens (most of it cached context)"
+    )

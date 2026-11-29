@@ -71,6 +71,8 @@ log file --adapter--> Session(events) --mine--> Turn(score, signals, context)
   before the agent acted are excluded, so every rate has the same denominator.
 - **Turn ids** are `<session id>:<event uuid>`, stable across runs, so labels and judgments
   survive re-mining.
+- **Cost:** each turn carries what the agent spent answering it (API calls, tokens, seconds), and
+  each lesson sums its turns.
 - **Files** are append-only JSONL in `~/.twice`; the latest row for an id wins.
 
 ## Measurement
@@ -84,6 +86,25 @@ log file --adapter--> Session(events) --mine--> Turn(score, signals, context)
   uncertainty.
 - **Judge agreement:** accuracy, precision, recall and Cohen's kappa against hand labels,
   computed on the labeled sample (which over-represents flagged turns, and the report says so).
+
+## What a correction costs
+
+Each turn records what the agent spent answering it, up to the developer's next message: API
+calls, tokens and seconds. Tokens come from the `usage` on assistant records, counted once per
+API call, because Claude Code repeats a call's usage on every content block it writes. For a
+correction, this is the redo, which a rule that prevents the mistake would save. The figure is
+conservative: it leaves out the mistaken work before the correction, tokens spent in subagents,
+and the developer's own time.
+
+On the author's history (46 Claude Code sessions, all Opus 5.5, November 2026), the 51 replies to
+messages twice flagged as corrections took a median of 3 API calls, 57 seconds and 1.4M tokens,
+almost all of it context read back from the prompt cache. At Opus 5.5 API prices ($4 input, $8
+one-hour cache writes, $0.20 cache reads and $20 output per million tokens) that is a median of
+$0.45 and a mean of $2.05 per reply. Some flags are not real corrections, but the replies to all
+850 messages cost about the same (median $0.46), so the estimate doesn't depend on them.
+
+A one-line rule is about 20 tokens, read on every request. At the mean of 165 requests per
+session, that is about 3,300 cached tokens, under $0.001 per session.
 
 ## Replay isolation: what was measured
 

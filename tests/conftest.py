@@ -56,7 +56,18 @@ class SessionWriter:
         self.lines.append(json.dumps(self._base("user", message={"role": "user", "content": content}, **extra)))
         return self
 
-    def assistant(self, text: str = "", tools: list[tuple[str, str, dict]] = ()) -> SessionWriter:
+    def assistant(self, text: str = "", tools: list[tuple[str, str, dict]] = (), usage: dict | None = None) -> SessionWriter:
+        """One API call. With `usage`, it is written the way Claude Code writes it: one record per
+        content block, every record repeating the same message id and usage."""
+        if usage is not None:
+            blocks = [{"type": "thinking", "thinking": "private"}]
+            blocks += [{"type": "text", "text": text}] if text else []
+            blocks += [{"type": "tool_use", "id": i, "name": n, "input": x} for i, n, x in tools]
+            msg_id = f"msg_{_uuid()}"
+            for block in blocks:
+                msg = {"id": msg_id, "role": "assistant", "model": self.model, "content": [block], "usage": usage}
+                self.lines.append(json.dumps(self._base("assistant", message=msg)))
+            return self
         if text:
             msg = {"role": "assistant", "model": self.model, "content": [{"type": "thinking", "thinking": "private"}, {"type": "text", "text": text}]}
             self.lines.append(json.dumps(self._base("assistant", message=msg)))

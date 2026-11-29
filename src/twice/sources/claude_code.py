@@ -32,6 +32,7 @@ from twice.model import (
     HUMAN,
     INTERRUPT,
     TOOL_RESULT,
+    Cost,
     Event,
     Session,
     ToolCall,
@@ -73,6 +74,7 @@ def discover(root: Path | None = None) -> list[Path]:
 def load_session(path: Path) -> Session | None:
     events: list[Event] = []
     tool_names: dict[str, str] = {}  # tool_use id -> tool name, to name rejected tools
+    billing = _Billing()
     meta: dict[str, str] = {}
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -95,7 +97,7 @@ def load_session(path: Path) -> Session | None:
                 model = (rec.get("message") or {}).get("model")
                 if isinstance(model, str) and model and not model.startswith("<"):
                     meta["model"] = model  # the last model used in the session
-                _read_assistant(rec, events, tool_names)
+                _read_assistant(rec, events, tool_names, billing)
             else:
                 _read_user(rec, events, tool_names)
     if not events:
@@ -111,8 +113,10 @@ def load_session(path: Path) -> Session | None:
     )
 
 
-def _read_assistant(rec: dict, events: list[Event], tool_names: dict[str, str]) -> None:
-    content = (rec.get("message") or {}).get("content")
+def _read_assistant(rec: dict, events: list[Event], tool_names: dict[str, str], billing: _Billing) -> None:
+    message = rec.get("message") or {}
+    billing.carry.add(billing.usage(message))
+    content = message.get("content")
     if not isinstance(content, list):
         return
     texts: list[str] = []
@@ -126,8 +130,6 @@ def _read_assistant(rec: dict, events: list[Event], tool_names: dict[str, str]) 
             name = str(block.get("name") or "tool")
             tool_names[str(block.get("id") or "")] = name
             calls.append(ToolCall(name=name, target=_target(block.get("input"))))
-    if not texts and not calls:
-        return
     text = "\n".join(texts)
     # Claude Code writes one record per content block; merge consecutive ones.
     if events and events[-1].kind == ASSISTANT:
@@ -135,7 +137,10 @@ def _read_assistant(rec: dict, events: list[Event], tool_names: dict[str, str]) 
         prev.text = f"{prev.text}\n{text}".strip() if text else prev.text
         prev.tool_calls.extend(calls)
         prev.timestamp = rec.get("timestamp") or prev.timestamp
+        prev.cost.add(billing.take())
         return
+    if not texts and not calls:
+        return  # a thinking-only record: its usage carries to the next assistant event
     events.append(
         Event(
             kind=ASSISTANT,
@@ -143,8 +148,41 @@ def _read_assistant(rec: dict, events: list[Event], tool_names: dict[str, str]) 
             timestamp=str(rec.get("timestamp") or ""),
             text=text,
             tool_calls=calls,
+            cost=billing.take(),
         )
     )
+
+
+class _Billing:
+    """Token usage per API call. Claude Code writes one record per content block and repeats the
+    call's usage on each, so a call is counted once, on the first assistant event it produced."""
+
+    def __init__(self) -> None:
+        self.seen: set[str] = set()
+        self.carry = Cost()
+
+    def usage(self, message: dict) -> Cost:
+        usage = message.get("usage")
+        msg_id = str(message.get("id") or "")
+        if not isinstance(usage, dict) or (msg_id and msg_id in self.seen):
+            return Cost()
+        if msg_id:
+            self.seen.add(msg_id)
+
+        def num(key: str) -> int:
+            value = usage.get(key)
+            return value if isinstance(value, int) and value > 0 else 0
+
+        return Cost(
+            calls=1,
+            input_tokens=num("input_tokens") + num("cache_creation_input_tokens"),
+            cached_tokens=num("cache_read_input_tokens"),
+            output_tokens=num("output_tokens"),
+        )
+
+    def take(self) -> Cost:
+        cost, self.carry = self.carry, Cost()
+        return cost
 
 
 def _read_user(rec: dict, events: list[Event], tool_names: dict[str, str]) -> None:

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="372" viewBox="0 0 980 372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" role="img" aria-label="How twice works: you correct Claude in two sessions; twice notices the repeat; Claude replays your request with and without a rule; the rule is kept only if mistakes drop.">
+<rect x="10" y="16" width="210" height="252" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+<circle cx="36" cy="46" r="12" fill="#0969da"/>
+<text x="36" y="51" font-size="13" font-weight="700" fill="#f6f8fa" text-anchor="middle">1</text>
+<text x="56" y="51" font-size="15" font-weight="650" fill="#1f2328" text-anchor="start">You correct Claude</text>
+<text x="26" y="90" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Monday</text>
+<rect x="26" y="98" width="178" height="32" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+<text x="38" y="119" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">No em dashes, please.</text>
+<text x="26" y="152" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Thursday, new session</text>
+<rect x="26" y="160" width="178" height="32" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+<text x="38" y="181" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">I said no em dashes!</text>
+<text x="26" y="228" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Each time, Claude redoes</text>
+<text x="26" y="246" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">the work: time and tokens.</text>
+<rect x="260" y="16" width="210" height="252" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+<circle cx="286" cy="46" r="12" fill="#0969da"/>
+<text x="286" y="51" font-size="13" font-weight="700" fill="#f6f8fa" text-anchor="middle">2</text>
+<text x="306" y="51" font-size="15" font-weight="650" fill="#1f2328" text-anchor="start">twice notices</text>
+<text x="306" y="71" font-size="15" font-weight="650" fill="#1f2328" text-anchor="start">the repeat</text>
+<text x="276" y="108" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">After each session it reads</text>
+<text x="276" y="126" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">the log, on your machine.</text>
+<text x="276" y="163" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Mon</text>
+<rect x="312" y="152" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="333" y="152" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="354" y="152" width="15" height="14" rx="3" fill="#bc4c00"/>
+<rect x="375" y="152" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="396" y="152" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="417" y="152" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="438" y="152" width="15" height="14" rx="3" fill="#d0d7de"/>
+<text x="276" y="193" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Thu</text>
+<rect x="312" y="182" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="333" y="182" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="354" y="182" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="375" y="182" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="396" y="182" width="15" height="14" rx="3" fill="#bc4c00"/>
+<rect x="417" y="182" width="15" height="14" rx="3" fill="#d0d7de"/>
+<rect x="438" y="182" width="15" height="14" rx="3" fill="#d0d7de"/>
+<text x="276" y="228" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Next session, Claude</text>
+<text x="276" y="246" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">brings it up once.</text>
+<rect x="510" y="16" width="210" height="252" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+<circle cx="536" cy="46" r="12" fill="#0969da"/>
+<text x="536" y="51" font-size="13" font-weight="700" fill="#f6f8fa" text-anchor="middle">3</text>
+<text x="556" y="51" font-size="15" font-weight="650" fill="#1f2328" text-anchor="start">Claude tests</text>
+<text x="556" y="71" font-size="15" font-weight="650" fill="#1f2328" text-anchor="start">a rule</text>
+<rect x="526" y="88" width="178" height="30" rx="8" fill="#ddf4ff" stroke="#0969da"/>
+<text x="615" y="108" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">Never use em dashes.</text>
+<text x="526" y="142" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Replays your request 5 times</text>
+<text x="526" y="159" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">without the rule, 5 times with:</text>
+<text x="526" y="200" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">without</text>
+<circle cx="602" cy="196" r="11" fill="#fff1e5" stroke="#bc4c00" stroke-width="1.5"/><path d="M598,192 L606,200 M606,192 L598,200" stroke="#bc4c00" stroke-width="2" stroke-linecap="round"/>
+<circle cx="627" cy="196" r="11" fill="#fff1e5" stroke="#bc4c00" stroke-width="1.5"/><path d="M623,192 L631,200 M631,192 L623,200" stroke="#bc4c00" stroke-width="2" stroke-linecap="round"/>
+<circle cx="652" cy="196" r="11" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/><path d="M647,196 L650.5,200 L657,192" fill="none" stroke="#0969da" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="677" cy="196" r="11" fill="#fff1e5" stroke="#bc4c00" stroke-width="1.5"/><path d="M673,192 L681,200 M681,192 L673,200" stroke="#bc4c00" stroke-width="2" stroke-linecap="round"/>
+<circle cx="702" cy="196" r="11" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/><path d="M697,196 L700.5,200 L707,192" fill="none" stroke="#0969da" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="526" y="232" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">with rule</text>
+<circle cx="602" cy="228" r="11" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/><path d="M597,228 L600.5,232 L607,224" fill="none" stroke="#0969da" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="627" cy="228" r="11" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/><path d="M622,228 L625.5,232 L632,224" fill="none" stroke="#0969da" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="652" cy="228" r="11" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/><path d="M647,228 L650.5,232 L657,224" fill="none" stroke="#0969da" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="677" cy="228" r="11" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/><path d="M672,228 L675.5,232 L682,224" fill="none" stroke="#0969da" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="702" cy="228" r="11" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/><path d="M697,228 L700.5,232 L707,224" fill="none" stroke="#0969da" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="760" y="16" width="210" height="252" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+<circle cx="786" cy="46" r="12" fill="#0969da"/>
+<text x="786" y="51" font-size="13" font-weight="700" fill="#f6f8fa" text-anchor="middle">4</text>
+<text x="806" y="51" font-size="15" font-weight="650" fill="#1f2328" text-anchor="start">Kept only if</text>
+<text x="806" y="71" font-size="15" font-weight="650" fill="#1f2328" text-anchor="start">it works</text>
+<path d="M776,92 h22 l8,8 v28 h-30 Z" fill="#ffffff" stroke="#0969da" stroke-width="1.5"/>
+<path d="M782,108 h18 M782,114 h18 M782,120 h12" stroke="#0969da" stroke-width="1.5"/>
+<text x="818" y="106" font-size="13" font-weight="600" fill="#1f2328" text-anchor="start">Fewer mistakes:</text>
+<text x="818" y="124" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">added to CLAUDE.md</text>
+<line x1="776" y1="150" x2="954" y2="150" stroke="#d0d7de"/>
+<text x="776" y="176" font-size="13" font-weight="600" fill="#1f2328" text-anchor="start">No difference:</text>
+<text x="776" y="194" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">left out, or enforced</text>
+<text x="776" y="212" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">with a hook instead</text>
+<text x="776" y="238" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Nothing is added</text>
+<text x="776" y="256" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">without your yes.</text>
+<line x1="226" y1="142.0" x2="246" y2="142.0" stroke="#59636e" stroke-width="2"/><path d="M244,136.0 L252,142.0 L244,148.0 Z" fill="#59636e"/>
+<line x1="476" y1="142.0" x2="496" y2="142.0" stroke="#59636e" stroke-width="2"/><path d="M494,136.0 L502,142.0 L494,148.0 Z" fill="#59636e"/>
+<line x1="726" y1="142.0" x2="746" y2="142.0" stroke="#59636e" stroke-width="2"/><path d="M744,136.0 L752,142.0 L744,148.0 Z" fill="#59636e"/>
+<path d="M865.0,274 V302 Q865.0,314 853.0,314 H127.0 Q115.0,314 115.0,302 V282" fill="none" stroke="#0969da" stroke-width="2" stroke-dasharray="6 5"/>
+<path d="M109.0,284 L115.0,274 L121.0,284 Z" fill="#0969da"/>
+<rect x="290.0" y="300" width="400" height="28" rx="14" fill="#f6f8fa" stroke="#0969da"/>
+<text x="490.0" y="319" font-size="14" font-weight="650" fill="#0969da" text-anchor="middle">Next time, no correction and no redo.</text>
+<text x="490.0" y="362" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle" font-style="italic">Example run counts. Real ones come from your own replays.</text>
+</svg>

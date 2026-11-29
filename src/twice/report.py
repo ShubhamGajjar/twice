@@ -60,6 +60,8 @@ def build_report(
             md.append(f"- Projects: {', '.join(lesson.projects)}")
         if lesson.first_seen:
             md.append(f"- First seen {lesson.first_seen[:10]}, last seen {lesson.last_seen[:10]}")
+        if lesson.cost.calls:
+            md.append(f"- The agent's replies to it took {lesson.cost.describe()}")
         for example in lesson.examples:
             md.append(f"  > {example}")
         md.append(f"- Test it: `twice case new --lesson {i}`")

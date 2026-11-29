@@ -85,3 +85,36 @@ def test_pasted_material_does_not_count():
     first, second = turns_from_session(session)
     assert not first.is_candidate and first.text == "[pasted text] summarize this"
     assert second.is_candidate and "i_said" in second.signals
+
+
+def test_cost_of_the_response_is_recorded(tmp_path):
+    from tests.conftest import SessionWriter
+
+    usage = {"input_tokens": 10, "cache_creation_input_tokens": 90, "cache_read_input_tokens": 1000, "output_tokens": 50}
+    w = SessionWriter("sess-cost", "/work/app")
+    # Every record is one minute apart; each API call below writes 2 records (thinking, then text or tool).
+    w.human("Write the welcome copy")
+    w.assistant("Here it is, with an em dash.", usage=usage)
+    w.human("No, I said no em dashes.")  # minute 4
+    w.assistant(tools=[("t1", "Edit", {"file_path": "/work/app/copy.txt"})], usage=usage)
+    w.tool_ok("t1")
+    w.assistant("Fixed: commas instead.", usage=usage)  # ends at minute 9
+    w.human("thanks")
+    session = claude_code.load_session(w.write(tmp_path))
+    correction, thanks = turns_from_session(session)
+    assert correction.text == "No, I said no em dashes."
+    cost = correction.cost
+    assert (cost.calls, cost.input_tokens, cost.cached_tokens, cost.output_tokens) == (2, 200, 2000, 100)
+    assert cost.tokens == 2300
+    assert cost.seconds == 300.0
+    assert thanks.cost.calls == 0 and thanks.cost.seconds == 0.0
+
+
+def test_turns_without_cost_still_load():
+    from twice.model import Turn
+
+    row = {"id": "s:1", "session_id": "s", "source": "t", "project": "", "git_branch": "", "timestamp": "",
+           "text": "no", "context": "", "signals": [], "score": 1.0, "is_candidate": True}
+    assert Turn.from_dict(row).cost.tokens == 0
+    turn = Turn.from_dict({**row, "cost": {"calls": 1, "output_tokens": 5, "seconds": 2.0}})
+    assert Turn.from_dict(turn.to_dict()).cost.output_tokens == 5

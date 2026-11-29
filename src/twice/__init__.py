@@ -1,3 +1,3 @@
 """twice: never correct your coding agent twice."""
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"

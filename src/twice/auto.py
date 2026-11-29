@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from twice import pipeline, store
+from twice.model import Cost
 from twice.signals import DEFAULT_THRESHOLD
 from twice.sources import claude_code
 
@@ -93,6 +94,7 @@ def pending(workdir: Path, cwd: str | None = None, include_surfaced: bool = Fals
             "turn_ids": ids,
             "latest_turn": latest,
             "this_project": here,
+            "cost": lesson.get("cost") or {},
         })
     out.sort(key=lambda d: (d["this_project"], d["sessions"], d["last_seen"]), reverse=True)
     return out
@@ -122,7 +124,9 @@ def session_start_note(workdir: Path, cwd: str | None, limit: int = 2) -> str | 
         for i, item in enumerate(items, 1):
             examples = " | ".join(f'"{_clip(e, 110)}"' for e in item["examples"][:2])
             where = " (this project)" if item["this_project"] else ""
-            lines.append(f"{i}. {item['sessions']} sessions, last {item['last_seen'][:10]}{where}: {examples}")
+            cost = Cost.from_dict(item["cost"])
+            spent = f"; your replies to it took {cost.describe()}" if cost.calls else ""
+            lines.append(f"{i}. {item['sessions']} sessions, last {item['last_seen'][:10]}{where}{spent}: {examples}")
         lines.append(
             "These come from text matching and may include messages that weren't corrections. If one is a real correction "
             "that keeps coming back, tell the user briefly at a natural moment (not in the middle of a task they gave you) "
