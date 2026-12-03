@@ -6,8 +6,8 @@ run every step by hand.
 ## What the plugin does
 
 - **When a session ends**, a hook re-reads your agents' logs in the background (about 1.5
-  seconds for 1 GB): Claude Code, plus Codex, Gemini CLI and OpenCode if you use them, so a
-  correction you gave Codex counts too. This happens on your machine; nothing is sent anywhere.
+  seconds for 1 GB): Claude Code, plus Codex, Antigravity CLI (`agy`) and OpenCode if you use
+  them, so a correction you gave Codex counts too. This happens on your machine; nothing is sent anywhere.
 - **When a session starts**, a hook checks for corrections repeated in 2+ sessions over the
   last 21 days that haven't been raised yet, and gives Claude a short note. Claude decides
   whether they are real corrections and mentions them at a natural moment, never mid-task.
@@ -92,7 +92,13 @@ twice reads corrections from four agents and can replay with any of them:
 | Claude Code | `~/.claude/projects` | `claude -p` | `CLAUDE.md` | yes, through Ollama |
 | Codex | `~/.codex/sessions` | `codex exec` | `AGENTS.md` | yes, `--oss` with Ollama |
 | OpenCode | `~/.local/share/opencode/opencode.db` | `opencode run` | `AGENTS.md` (or `CLAUDE.md` if that's what it reads) | yes, Ollama |
-| Gemini CLI | `~/.gemini/tmp` | `gemini -p` | `GEMINI.md` | no |
+| Antigravity CLI | `~/.gemini/antigravity-cli/brain` | `agy --print` | `AGENTS.md` (or `GEMINI.md` if you have one) | no |
+
+Antigravity CLI (`agy`) replaced Gemini CLI for individual Google accounts in June 2026. twice
+still reads Gemini CLI's old logs (`~/.gemini/tmp`), and a correction found there replays with
+`agy`. The Antigravity app and IDE keep their transcripts in the same layout (`antigravity/` and
+`antigravity-ide/` next to `antigravity-cli/`), so twice reads those too, but only the CLI has
+been tested.
 
 A case replays with the agent its correction came from; `--agent` picks another. `--model
 ollama/<model>` runs any of the first three on a model in your local
@@ -117,16 +123,18 @@ What each runner isolates:
   commands denied unless the case lists `Bash`. With a local model, sessions go to a throwaway
   data folder. With a hosted model they use your login and land in your OpenCode history,
   archived; `twice mine` skips them.
-- **Gemini CLI:** no extensions, edits approved automatically. Gemini always saves a session;
-  the runner deletes the ones it created.
+- **Antigravity CLI:** print mode with edits approved and the terminal sandbox on. Print mode
+  can't ask for permission, so shell commands are refused unless the case lists `Bash`. agy
+  saves every conversation; the runner deletes the ones it created. Your global agy setup
+  (rules, plugins, MCP servers) still loads.
 - **Every agent:** twice never mines a session that ran inside a replay copy.
 
 Local models are slower and sometimes stall: a run that hits `--timeout` (900 seconds by default)
-counts as an error, not a result, so raise it if many do. Known gaps: Antigravity's conversation
-files are encrypted, so twice can't read them. Codex
-records a declined command as "rejected by user", which twice treats as a correction signal,
-but this hasn't been seen in a real log yet. The Gemini runner follows the event format in
-Gemini CLI 0.69's source but hasn't been run against a live account.
+counts as an error, not a result, so raise it if many do. Known gaps: Codex records a declined
+command as "rejected by user", which twice treats as a correction signal, but this hasn't been
+seen in a real log yet. agy marks a stopped step `CANCELED` or `INTERRUPTED`, which twice reads
+as an interrupt, but no real interrupted transcript has been checked yet. A command agy refuses
+in print mode (`agy -p` in a script) is logged like one you refused yourself.
 
 ## Using it from the command line
 

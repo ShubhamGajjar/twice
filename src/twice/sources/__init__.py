@@ -13,9 +13,9 @@ from collections import Counter
 from pathlib import Path
 
 from twice.model import Session
-from twice.sources import claude_code, codex, gemini, opencode
+from twice.sources import antigravity, claude_code, codex, gemini, opencode
 
-ADAPTERS = {m.SOURCE: m for m in (claude_code, codex, gemini, opencode)}
+ADAPTERS = {m.SOURCE: m for m in (claude_code, codex, antigravity, opencode, gemini)}
 REPLAY_FOLDER = ".twice-replays"
 
 
@@ -61,8 +61,8 @@ def find_session(source: str, root: Path, session_id: str) -> Session | None:
         path = next(iter(sorted(Path(root).glob(f"*/{session_id}.jsonl"))), None)
         return claude_code.load_session(path) if path else None
     for path in adapter.discover(Path(root)):
-        if adapter is not opencode and session_id[:8] not in path.name:
-            continue  # file names carry the session id (Codex in full, Gemini its first 8 characters)
+        if adapter is not opencode and session_id[:8] not in str(path):
+            continue  # paths carry the session id (Codex and Antigravity in full, Gemini its first 8 characters)
         try:
             for session in adapter.load_sessions(path):
                 if session.id == session_id:

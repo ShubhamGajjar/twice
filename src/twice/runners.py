@@ -1,4 +1,4 @@
-"""Run Codex, OpenCode or Gemini CLI headless for a replay. Claude Code's runner is in `agent.py`.
+"""Run Codex, OpenCode or Antigravity CLI headless for a replay. Claude Code's runner is in `agent.py`.
 
 Every runner takes the same `--model` forms: the agent's own model name, or `ollama/<model>`
 to run a local model through Ollama, which costs nothing (Codex, OpenCode and Claude Code).
@@ -14,9 +14,12 @@ Isolation, per agent:
   shell commands only if the case lists `Bash`. With a local model, sessions go to a
   throwaway data folder; with a hosted one they use your login and land in your
   OpenCode history, where `twice mine` skips them.
-- **Gemini CLI:** `-e none` (no extensions), edits approved automatically (`--approval-mode
-  auto_edit`, or `yolo` if the case lists `Bash`). Gemini saves every session; the runner
-  deletes the ones it created.
+- **Antigravity CLI (agy):** `agy --print` with edits approved (`--mode accept-edits`), the
+  terminal sandbox on, and slash commands off. Print mode can't ask for permission, so shell
+  commands are refused unless the case lists `Bash`. agy saves every conversation; the runner
+  deletes the one it made. Your global agy setup (rules, plugins, MCP servers) still loads.
+  agy replaced Gemini CLI for individual accounts, so a case mined from Gemini CLI logs
+  replays with agy.
 
 Tool calls are reported under Claude Code's names ("Bash", "Edit", "Write", "Read") so one
 `tool_call` check works for every agent; the agent's own name is kept as `raw_name`.
@@ -40,7 +43,11 @@ CANONICAL = {
     # OpenCode
     "bash": "Bash", "edit": "Edit", "write": "Write", "read": "Read", "glob": "Glob", "grep": "Grep",
     "list": "LS", "patch": "Edit", "multiedit": "Edit", "webfetch": "WebFetch", "websearch": "WebSearch",
-    # Gemini CLI
+    # Antigravity CLI (agy)
+    "run_command": "Bash", "edit_file": "Edit", "replace_file_content": "Edit", "multi_replace_file_content": "Edit",
+    "sed_file": "Edit", "write_to_file": "Write", "view_file": "Read", "find_by_name": "Glob", "list_dir": "LS",
+    "search_web": "WebSearch", "read_url_content": "WebFetch",
+    # Gemini CLI (and agy's read_file, grep_search)
     "run_shell_command": "Bash", "replace": "Edit", "write_file": "Write", "read_file": "Read",
     "read_many_files": "Read", "search_file_content": "Grep", "grep_search": "Grep", "list_directory": "LS",
     "web_fetch": "WebFetch", "google_web_search": "WebSearch",
@@ -276,75 +283,103 @@ def parse_opencode(lines: list[str]) -> AgentRun:
     return run
 
 
-class GeminiAgent(_Runner):
-    name = "gemini"
-    label = "Gemini CLI"
-    executable = "gemini"
-    rules_files = ("GEMINI.md",)
+class AntigravityAgent(_Runner):
+    name = "antigravity"
+    label = "Antigravity CLI"
+    executable = "agy"
+    rules_files = ("AGENTS.md", "GEMINI.md")  # agy reads both
 
     def command(self, prompt: str, tools: list[str]) -> list[str]:
-        cmd = [self.executable, "--output-format", "stream-json", "--skip-trust", "--extensions", "none",
-               "--approval-mode", "yolo" if "Bash" in tools else "auto_edit"]
+        cmd = [self.executable, "--output-format", "stream-json", "--mode", "accept-edits", "--sandbox",
+               "--disable-slash-commands", "--print-timeout", f"{max(self.timeout - 15, 30)}s"]
+        if "Bash" in tools:
+            # Print mode can't ask, so commands are refused unless a rule allows them.
+            cmd += ["--settings", json.dumps({"permissions": {"allow": ["command(*)"]}})]
         if self.model:
             cmd += ["--model", self.model]
-        return [*cmd, "--prompt", prompt]
+        return [*cmd, "--print", prompt]
 
     def preview(self, cwd: Path, system_rule: str | None, tools: list[str]) -> list[str]:
         return self.command("<prompt>", tools)
 
     def run(self, cwd: Path, prompt: str, system_rule: str | None, tools: list[str]) -> AgentRun:
         code, out, err, timed_out = self._exec(self.command(prompt, tools), cwd, stdin="")
-        _forget_gemini_sessions(cwd)
-        run = parse_gemini(out.splitlines())
+        run = parse_antigravity(out.splitlines())
+        self._forget(_conversation_id(out.splitlines()), cwd)
         return self._finish(run, code, err, timed_out)
 
+    def _forget(self, conversation: str, cwd: Path) -> None:
+        """agy saves every conversation; delete the one this replay made, transcript included."""
+        from twice.sources import antigravity
 
-def parse_gemini(lines: list[str]) -> AgentRun:
-    """Read `gemini --output-format stream-json` output."""
+        if not conversation or "/" in conversation or conversation.startswith("."):
+            return
+        try:
+            subprocess.run([self.executable, "conversations", "clean", "--yes", conversation], check=False, cwd=cwd,
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        # `clean` leaves the transcript folder behind
+        shutil.rmtree(antigravity.default_root() / "antigravity-cli" / "brain" / conversation, ignore_errors=True)
+
+
+def parse_antigravity(lines: list[str]) -> AgentRun:
+    """Read `agy --print --output-format stream-json` output."""
     run = AgentRun(exit_code=0, transcript=list(lines))
     chunks: list[str] = []
     finished = False
     for event in _events(lines):
-        etype = event.get("type")
-        if etype == "init":
-            run.model = str(event.get("model") or "")
-        elif etype == "message" and event.get("role") == "assistant":
-            chunks.append(str(event.get("content") or ""))
-        elif etype == "tool_use":
-            run.tool_calls.append(call(str(event.get("tool_name") or "tool"), event.get("parameters")))
-        elif etype == "result":
+        kind = event.get("event")
+        if kind == "init":
+            run.model = str((event.get("init") or {}).get("model") or "")
+        elif kind == "step_update":
+            step = event.get("step_update") if isinstance(event.get("step_update"), dict) else {}
+            state = step.get("state")
+            if step.get("step_type") == "agent_response" and step.get("text_delta"):
+                chunks.append(str(step["text_delta"]))
+            elif step.get("step_type") == "tool" and state in ("DONE", "ERROR", "CANCELED"):
+                info = step.get("tool_info") if isinstance(step.get("tool_info"), dict) else {}
+                raw = str(step.get("tool_name") or info.get("name") or "tool")
+                run.tool_calls.append(call(raw, _agy_args(info.get("parameters"))))
+                error = info.get("error") if isinstance(info.get("error"), dict) else {}
+                message = str(error.get("message") or "")
+                if state == "ERROR" and "denied permission" in message:
+                    run.denials.append({"tool_name": canonical(raw), "message": message.splitlines()[0][:300]})
+        elif kind == "result":
             finished = True
-            stats = event.get("stats") or {}
-            total = stats.get("total_tokens")
-            run.tokens = int(total) if isinstance(total, (int, float)) else None
-            if event.get("status") not in (None, "success"):
+            result = event.get("result") if isinstance(event.get("result"), dict) else {}
+            usage = result.get("usage") or {}
+            run.tokens = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_tokens", "output_tokens", "thinking_tokens")
+                             if isinstance(usage.get(k), int)) or None
+            run.final_text = str(result.get("response") or "")
+            if result.get("status") != "SUCCESS":
                 run.is_error = True
-                error = event.get("error") if isinstance(event.get("error"), dict) else {}
-                run.error = str(error.get("message") or event.get("status"))[:300]
-        elif etype == "error":
-            run.is_error = True
-            run.error = str(event.get("message") or "error")[:300]
+                run.error = str(result.get("error") or result.get("status") or "error")[:300]
     run.assistant_text = "".join(chunks)
-    run.final_text = run.assistant_text
+    run.final_text = run.final_text or run.assistant_text
     if not finished and not run.error:
         run.is_error = True
         run.error = "no result event"
     return run
 
 
-def _forget_gemini_sessions(cwd: Path) -> None:
-    """Gemini CLI always saves a session; delete the folder it made for this replay copy."""
-    from twice.sources import gemini
+def _agy_args(params) -> dict:
+    """agy's argument names (Path, CommandLine) under the ones checks and notes use."""
+    params = dict(params) if isinstance(params, dict) else {}
+    for theirs, ours in (("Path", "file_path"), ("AbsolutePath", "file_path"), ("TargetFile", "file_path"),
+                         ("CommandLine", "command"), ("Url", "url"), ("Query", "query")):
+        if theirs in params and ours not in params:
+            params[ours] = params[theirs]
+    return params
 
-    tmp = gemini.default_root() / "tmp"
-    if not tmp.is_dir():
-        return
-    for marker in tmp.glob("*/.project_root"):
-        try:
-            if marker.read_text(encoding="utf-8").strip() in (str(cwd), str(Path(cwd).resolve())):
-                shutil.rmtree(marker.parent, ignore_errors=True)
-        except OSError:
-            continue
+
+def _conversation_id(lines: list[str]) -> str:
+    for event in _events(lines):
+        conversation = event.get("conversation_id") or (event.get("result") or {}).get("conversation_id") \
+            or (event.get("step_update") or {}).get("conversation_id")
+        if conversation:
+            return str(conversation)
+    return ""
 
 
 def _events(lines: list[str]):
@@ -357,10 +392,13 @@ def _events(lines: list[str]):
             yield event
 
 
-RUNNERS = {"claude-code": ClaudeCodeAgent, "codex": CodexAgent, "opencode": OpenCodeAgent, "gemini": GeminiAgent}
+RUNNERS = {"claude-code": ClaudeCodeAgent, "codex": CodexAgent, "opencode": OpenCodeAgent, "antigravity": AntigravityAgent}
+# agy replaced Gemini CLI for individual accounts; cases mined from Gemini CLI logs replay with agy.
+ALIASES = {"agy": "antigravity", "gemini": "antigravity"}
 
 
 def make_agent(name: str, model: str | None = None, max_budget_usd: float | None = None, timeout: int = 900):
+    name = ALIASES.get(name, name)
     if name not in RUNNERS:
         raise ValueError(f"unknown agent {name!r} (use one of: {', '.join(RUNNERS)})")
     return RUNNERS[name](model=model, max_budget_usd=max_budget_usd, timeout=timeout)

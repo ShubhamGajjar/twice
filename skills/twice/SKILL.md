@@ -49,7 +49,7 @@ twice replay <short-name> --yes
 
 `replay` runs 5 trials of `none` (no rule) and `file` (rule in the project's CLAUDE.md, or AGENTS.md / GEMINI.md for other agents) in throwaway copies kept in a folder Claude Code trusts. If it says no trusted folder is available, show the user the one-line fix it prints, or rerun with `--variants none,system`. Add `--model` to test with the model the user works with; otherwise their Claude Code default is used.
 
-A correction can come from Codex, Gemini CLI or OpenCode too (the `examples` don't say which; `twice case show <id>` shows the case's `agent`). The replay then uses that agent unless you pass `--agent claude-code`. If the rule belongs in that agent's file rather than CLAUDE.md, say so when you report.
+A correction can come from Codex, Antigravity CLI (`agy`, which replaced Gemini CLI) or OpenCode too (the `examples` don't say which; `twice case show <id>` shows the case's `agent`). The replay then uses that agent unless you pass `--agent claude-code`. If the rule belongs in that agent's file rather than CLAUDE.md, say so when you report.
 
 ## 4. Report, then apply on a yes
 

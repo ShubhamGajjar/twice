@@ -34,7 +34,7 @@ ruff check src tests   # if you have ruff installed
     `preview()` and `run()`, which parses the agent's headless output into an `AgentRun` and
     reports tool calls under Claude Code's names (add the agent's tool names to `CANONICAL`).
     Document what it isolates and what it can't.
-  Agents that would help: Cursor's CLI, Aider, Amp, Goose. (Antigravity's logs are encrypted.)
+  Agents that would help: Cursor's CLI, Aider, Amp, Goose.
 - **Redaction.** New secret formats for `src/twice/redact.py`, each with a test.
 
 ## Pull requests

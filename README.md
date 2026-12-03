@@ -20,9 +20,9 @@ to run.
 /plugin install twice --marketplace ShubhamGajjar/twice
 ```
 
-You need Python 3.10+ and git; there is nothing to pip install. twice is early (v0.4). It reads
-corrections from **Claude Code, Codex, Gemini CLI and OpenCode**, and runs on its own inside
-Claude Code. Other agents use [the command line](docs/usage.md#other-agents-and-local-models).
+You need Python 3.10+ and git; there is nothing to pip install. twice is early (v0.5). It reads
+corrections from **Claude Code, Codex, Antigravity CLI (`agy`) and OpenCode**, and runs on its
+own inside Claude Code. Other agents use [the command line](docs/usage.md#other-agents-and-local-models).
 
 ## What it saves
 

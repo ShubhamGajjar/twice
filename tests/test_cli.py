@@ -8,7 +8,7 @@ from twice.store import JUDGMENTS, LABELS, META, REPORT_JSON, REPORT_MD, TURNS, 
 def test_sources(demo_root, capsys):
     assert main(["sources", "--claude-dir", str(demo_root)]) == 0
     out = capsys.readouterr().out
-    assert "Claude Code  3 session files" in out
+    assert "Claude Code      3 session files" in out
 
 
 def test_mine_writes_outputs(demo_root, workdir, capsys):

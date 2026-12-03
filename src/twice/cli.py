@@ -66,7 +66,8 @@ def _parser() -> argparse.ArgumentParser:
                        help="only this agent (repeatable; default: every agent with sessions)")
     where.add_argument("--claude-dir", type=Path, help="Claude Code projects folder (default ~/.claude/projects)")
     where.add_argument("--codex-dir", type=Path, help="Codex home (default ~/.codex or $CODEX_HOME)")
-    where.add_argument("--gemini-dir", type=Path, help="Gemini CLI folder (default ~/.gemini)")
+    where.add_argument("--antigravity-dir", type=Path, help="Antigravity folder holding antigravity-cli/ (default ~/.gemini)")
+    where.add_argument("--gemini-dir", type=Path, help="Gemini CLI folder, for its older logs (default ~/.gemini)")
     where.add_argument("--opencode-dir", type=Path, help="OpenCode data folder (default ~/.local/share/opencode)")
 
     p = sub.add_parser("sources", parents=[common, where], help="list the agent session logs twice can read")
@@ -111,8 +112,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("cases", nargs="*", help="case ids (default: every ready case)")
     p.add_argument("--variants", default="none,file", help="comma-separated: none, file, system (default none,file)")
     p.add_argument("--trials", type=int, default=5, help="runs per variant (default 5)")
-    p.add_argument("--agent", choices=["claude-code", "codex", "opencode", "gemini"],
-                   help="agent to replay with (default: the one the correction came from)")
+    p.add_argument("--agent", choices=["claude-code", "codex", "opencode", "antigravity", "agy", "gemini"],
+                   help="agent to replay with (default: the one the correction came from; gemini means agy)")
     p.add_argument("--model", help="the agent's model; ollama/<model> runs a local model for free (default: the agent's default)")
     p.add_argument("--max-budget-usd", type=float, default=1.0, help="spending cap per Claude Code run in USD (default 1.0)")
     p.add_argument("--timeout", type=int, default=900, help="seconds per run (default 900)")
@@ -147,7 +148,7 @@ def _parser() -> argparse.ArgumentParser:
 def _roots(args) -> dict[str, Path]:
     """Folders to read: the ones given on the command line (only those), or every agent's default."""
     given = {
-        "claude-code": args.claude_dir, "codex": args.codex_dir,
+        "claude-code": args.claude_dir, "codex": args.codex_dir, "antigravity": args.antigravity_dir,
         "gemini": args.gemini_dir, "opencode": args.opencode_dir,
     }
     roots = {name: Path(folder).expanduser() for name, folder in given.items() if folder} or sources.default_roots()
@@ -163,11 +164,11 @@ def cmd_sources(args, workdir: Path) -> int:
         label = sources.ADAPTERS[name].LABEL
         paths = available.get(name)
         if not paths:
-            print(f"{label:<12} nothing in {_tilde(root)}")
+            print(f"{label:<16} nothing in {_tilde(root)}")
             continue
         size = sum(p.stat().st_size for p in paths)
-        what = "database" if name == "opencode" else "session file"
-        print(f"{label:<12} {len(paths)} {what}{'s' if len(paths) != 1 else ''} in {_tilde(root)} ({size / 1e6:.0f} MB)")
+        what = {"opencode": "database", "antigravity": "conversation"}.get(name, "session file")
+        print(f"{label:<16} {len(paths)} {what}{'s' if len(paths) != 1 else ''} in {_tilde(root)} ({size / 1e6:.0f} MB)")
     return 0 if available else 1
 
 
@@ -175,7 +176,7 @@ def cmd_mine(args, workdir: Path) -> int:
     roots = _roots(args)
     if not sources.found(roots):
         where = ", ".join(_tilde(r) for r in roots.values()) or "(no folders)"
-        print(f"No agent sessions found in {where}. Use --claude-dir, --codex-dir, --gemini-dir or --opencode-dir.")
+        print(f"No agent sessions found in {where}. Use --claude-dir, --codex-dir, --antigravity-dir, --opencode-dir or --gemini-dir.")
         return 1
     with store.lock(workdir):
         turns, meta, skipped = pipeline.mine_into(workdir, roots, args.threshold, args.project, args.since)

@@ -32,7 +32,7 @@ The evidence says they should:
 **Every correction becomes a test. Every rule has to pass it.**
 
 1. **Mine** (v0.1): find the moments you corrected the agent (Claude Code; since v0.4 also
-   Codex, Gemini CLI and OpenCode).
+   Codex, OpenCode and Gemini CLI; since v0.5 Antigravity CLI).
 2. **Measure the miner** (v0.1): hand labels, precision and estimated recall with confidence
    intervals, and a Claude judge validated against the labels.
 3. **Build test cases** (v0.2): for each repeated lesson, capture the situation: the repository
@@ -41,8 +41,8 @@ The evidence says they should:
    Checks are deterministic (regex on the diff or the output, changed-file globs, tool calls
    including denied ones, a shell command). An LLM-judged check comes later, with published
    agreement.
-4. **Replay** (v0.2): run the agent headless (`claude -p`; since v0.4 also `codex exec`,
-   `opencode run` and `gemini -p`, and local models through Ollama) in a throwaway shared clone,
+4. **Replay** (v0.2): run the agent headless (`claude -p`; since v0.4 also `codex exec` and
+   `opencode run`, and local models through Ollama; since v0.5 `agy --print`) in a throwaway shared clone,
    with the rule absent, in the agent's instructions file, or in the system prompt. Skill and
    hook variants come next. Agents are not deterministic, so variants alternate across
    several trials, and results come with Wilson intervals and a one-sided Fisher exact test.
