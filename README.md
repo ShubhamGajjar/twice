@@ -8,10 +8,7 @@ tests a rule that would prevent them, and keeps the rule only if it works. There
 to run.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
-    <img alt="How twice works: you correct Claude in two sessions, twice notices the repeat, Claude replays your request with and without a rule, and the rule is kept only if mistakes drop." src="docs/images/how-it-works-light.svg" width="100%">
-  </picture>
+  <img alt="twice in 25 seconds: you tell Claude 'no em dashes' in two sessions, twice notices the repeat, replays the request 5 times without a rule and 5 times with it, and adds the rule to CLAUDE.md because mistakes dropped from 4 of 5 to 0 of 5." src="docs/images/twice.gif" width="100%">
 </p>
 
 ## Install
@@ -40,10 +37,18 @@ in, and `twice pending` shows what each repeated correction has cost you so far
 
 ## How it works
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+    <img alt="How twice works: you correct Claude in two sessions, twice notices the repeat, Claude replays your request with and without a rule, and the rule is kept only if mistakes drop." src="docs/images/how-it-works-light.svg" width="100%">
+  </picture>
+</p>
+
 1. **After every session**, a hook reads your agents' logs on your machine and records the
    moments you pushed back ("no, I said...", "remove that", "why did you...").
-2. **When a correction shows up in two sessions**, Claude mentions it once, at the start of your
-   next session.
+2. **When a correction shows up in two sessions**, twice passes Claude a short note as your next
+   session starts. You don't see the note itself. Claude brings it up at a natural moment, only
+   if it reads as a real correction, and only once.
 3. **Say yes**, and Claude writes a rule, then replays your original request in a throwaway copy
    of the project 5 times without the rule and 5 times with it. It tells you the spending cap
    first ($1 per run by default), or runs it free on a local model through Ollama.
@@ -51,6 +56,13 @@ in, and `twice pending` shows what each repeated correction has cost you so far
    enforcing it with a hook instead.
 
 When your model changes, Claude offers to re-test your rules.
+
+### Is it working?
+
+Most of the time twice stays quiet, and that's expected. It speaks up only when a correction has
+come back within the last 21 days and hasn't been raised before, so weeks can pass without a
+word. To see what it has found so far, ask Claude "what do I keep correcting you about?", or run
+`twice pending` if you've installed [the command line](docs/usage.md#using-it-from-the-command-line).
 
 ## Privacy
 
